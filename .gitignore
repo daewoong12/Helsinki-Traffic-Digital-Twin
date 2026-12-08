@@ -1,0 +1,20 @@
+.venv/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+__pycache__/
+.ruff_cache/
+data/
+.ipynb_checkpoints/
+
+# 수집 데이터는 용량이 커서 코드와 별도로 보관합니다.
+/Data/
+
+# Unreal이 다시 생성할 수 있는 빌드 결과와 캐시입니다.
+/Unreal/TrafficTwin/Binaries/
+/Unreal/TrafficTwin/DerivedDataCache/
+/Unreal/TrafficTwin/Intermediate/
+/Unreal/TrafficTwin/Saved/
+/Unreal/TrafficTwin/.vs/
