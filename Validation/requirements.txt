@@ -1,0 +1,17 @@
+# 2026-12-08 검증에 실제 사용한 직접 의존성. 기존 프로젝트 .venv에 설치했습니다.
+requests==2.34.2
+numpy==2.5.5
+pandas==3.1.2
+pyarrow==26.0.1
+scikit-learn==1.9.1
+threadpoolctl==3.8.0
+joblib==1.6.0
+shapely==2.2.0
+networkx==3.7
+pyshp==3.1.12
+pyproj==3.8.0
+matplotlib==3.11.2
+psutil==7.2.2
+eclipse-sumo==1.29.0
+sumolib==1.29.0
+traci==1.29.0

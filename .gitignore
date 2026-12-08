@@ -18,3 +18,19 @@ data/
 /Unreal/TrafficTwin/Intermediate/
 /Unreal/TrafficTwin/Saved/
 /Unreal/TrafficTwin/.vs/
+
+# 현재 Windows PC에 맞춘 Python 인터프리터 설정입니다.
+/.vscode/settings.json
+
+# Unreal 개발 도구가 생성하는 개인 설정과 프로젝트 파일입니다.
+/Unreal/TrafficTwin/.idea/
+/Unreal/TrafficTwin/.vscode/
+/Unreal/TrafficTwin/*.sln
+/Unreal/TrafficTwin/*.slnx
+/Unreal/TrafficTwin/*.code-workspace
+
+# Unreal 실행·패키징 과정에서 생성되는 파일 순서 로그입니다.
+/Unreal/TrafficTwin/Build/Windows/FileOpenOrder/
+
+# 계정 관리 기록은 개발 소스와 별도로 보관합니다.
+/Docs/OracleCloudClosure_2026-12-08.txt
