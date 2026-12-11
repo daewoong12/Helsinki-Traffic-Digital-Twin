@@ -1,5 +1,7 @@
 # 헬싱키 다구간 교통 디지털 트윈 — 설계 v0.2
 
+> 2026-12-11 정리: 과거 실험 코드·결과·보고서는 [프로젝트 밖 보관 폴더](../Traffic_TestArchive/2026-12-11/README.md)로 이동했습니다. 실제 원본 데이터와 개발환경, 현재 Unreal 화면·연결 코드는 유지했습니다. 아래 과거 실험 기록의 코드 경로는 보관 당시 프로젝트 기준입니다.
+
 - 작성일: 2026-12-07
 - 최종 수정일: 2026-12-08
 - 1차 표본 검증 시점: 2026-12-08 09:09~09:17 KST. 5절의 현재 수신 개수는 이 시점의 기록이다. 이후 같은 날 91일 데이터·전체 후보 도로·예측·Unreal 수신을 추가 검증했다.
@@ -15,11 +17,11 @@
 - 조사 범위의 관측소 89개 중 현재 교통량과 과거 표본을 확인한 후보는 85개다. 추가로 Ring I 10곳의 91일 자료를 전수 검사했다. 85곳 전체의 수개월 자료와 장기간 라이브 연속 수신은 별도 검증 대상이다.
 - 기존의 14일치 약 71만 행 보유 서술을 실제 확인한 자료로 대체한다. 폴더·토픽·프로젝트 자체 명칭에는 접두사 없이 `Traffic`, `TrafficTwin`을 사용한다.
 
-검증 근거: [전체 요약](Data/feasibility_helsinki_20261208/verification_summary.json), [관측소 목록](Data/feasibility_helsinki_20261208/traffic/station_inventory.json). 현재 구현 상태와 남은 작업은 14절에 정리한다.
+검증 근거: [전체 요약](../Traffic_TestArchive/2026-12-11/Data/feasibility_helsinki_20261208/verification_summary.json), [관측소 목록](Data/feasibility_helsinki_20261208/traffic/station_inventory.json). 현재 구현 상태와 남은 작업은 14절에 정리한다.
 
 ### 최신 착수 판정 — 구현과 성능 모두 요구
 
-사용자는 구현 가능성과 예측·재현 성능의 충분성 **둘 다**를 착수 조건으로 정했다. **연구·학습 프로젝트의 구현 경로는 확인했지만, 정확한 혼잡 경보와 실제 운영 효과를 입증한 시스템의 본개발 착수는 보류한다.** 상세 근거는 [착수 검증 보고서](Docs/FeasibilityGateReport_2026-12-08.md)에 있다.
+사용자는 구현 가능성과 예측·재현 성능의 충분성 **둘 다**를 착수 조건으로 정했다. **연구·학습 프로젝트의 구현 경로는 확인했지만, 정확한 혼잡 경보와 실제 운영 효과를 입증한 시스템의 본개발 착수는 보류한다.** 상세 근거는 [착수 검증 보고서](../Traffic_TestArchive/2026-12-11/Docs/FeasibilityGateReport_2026-12-08.md)에 있다.
 
 - Ring I 91일 검사에 더해 85곳의 9·10·11월 각 하루를 조사했다. 운영 대상 251파일 중 248개를 받았지만, 이는 85곳 전체 수개월의 결측률이 아니다.
 - 공지 171건의 285버전을 확인했다. 시점·구간·방향까지 매칭된 사고는 2건이며 65건의 공지 버전이 불연속이었다. 9월에는 사고 입력이 모두 미확인이어서 새 모델의 학습 입력에서 제외됐다.
@@ -32,7 +34,7 @@
 
 ### 앞서 수행한 네 가지 검증 기록
 
-상세 수치·그래프·코드·Unreal 화면은 [추가 검증 보고서](Docs/ValidationReport_2026-12-08.md), 공부와 재실행 순서는 [검증 코드 안내](Validation/README.md)에 있다.
+상세 수치·그래프·코드·Unreal 화면은 [추가 검증 보고서](../Traffic_TestArchive/2026-12-11/Docs/ValidationReport_2026-12-08.md), 공부와 재실행 순서는 [검증 코드 안내](../Traffic_TestArchive/2026-12-11/Validation/README.md)에 있다.
 
 | 항목 | 실제 결과 | 남은 핵심 한계 |
 |---|---|---|
@@ -238,11 +240,11 @@ Helsinki 공개 도시 모델은 필요한 타일만 로컬로 사용한다. 도
 
 | 검증 자료 | 저장 위치 |
 |---|---|
-| 전체 수치·제외 지점·한계 | [verification_summary.json](Data/feasibility_helsinki_20261208/verification_summary.json) |
+| 전체 수치·제외 지점·한계 | [verification_summary.json](../Traffic_TestArchive/2026-12-11/Data/feasibility_helsinki_20261208/verification_summary.json) |
 | 공식 도로 번호·방향·좌표별 관측소 목록 | [station_inventory.json](Data/feasibility_helsinki_20261208/traffic/station_inventory.json) |
 | 날짜별 과거 CSV 검사·전체 파일/100행 표본 구분 | [history_availability.json](Data/feasibility_helsinki_20261208/traffic/history_availability.json) |
 | 기상 원천 URL·HTTP 응답 기록 | [requests.txt](Data/feasibility_helsinki_20261208/weather_calendar/requests.txt) |
-| 동쪽 Ring I와 기상 센서의 거리 | [eastern_ring1_tms_nearest_road_temperature.csv](Data/feasibility_helsinki_20261208/weather_calendar/eastern_ring1_tms_nearest_road_temperature.csv) |
+| 동쪽 Ring I와 기상 센서의 거리 | [eastern_ring1_tms_nearest_road_temperature.csv](../Traffic_TestArchive/2026-12-11/Data/feasibility_helsinki_20261208/weather_calendar/eastern_ring1_tms_nearest_road_temperature.csv) |
 | 도로 속성·배포 자료 검사 | [road_network_fetch.json](Data/feasibility_helsinki_20261208/roads_incidents/road_network_fetch.json) |
 | 교통 표본과 같은 날짜의 사고·공사 조회 | [same_day_incident_checks.json](Data/feasibility_helsinki_20261208/roads_incidents/same_day_incident_checks.json) |
 | 과거 기간·개별 공지의 수정 이력 검사 | [incident_api_fetch.json](Data/feasibility_helsinki_20261208/roads_incidents/incident_api_fetch.json) |
