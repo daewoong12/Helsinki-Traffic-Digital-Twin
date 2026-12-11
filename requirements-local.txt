@@ -53,3 +53,19 @@ psycopg[binary]==3.3.10
 
 # Python에서 Kafka에 데이터를 보내고 받는 도구
 confluent-kafka==2.16.2
+
+# 교통 예측 모델의 학습과 추론에 사용하는 패키지입니다.
+scikit-learn==1.9.1
+threadpoolctl==3.8.0
+joblib==1.6.0
+
+# 도로망과 좌표를 다루는 패키지입니다.
+shapely==2.2.0
+networkx==3.7
+pyshp==3.1.12
+pyproj==3.8.0
+
+# 교통 시뮬레이터 SUMO와 Python 연결 도구입니다.
+eclipse-sumo==1.29.0
+sumolib==1.29.0
+traci==1.29.0
