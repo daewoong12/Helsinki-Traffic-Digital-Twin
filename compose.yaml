@@ -1,0 +1,87 @@
+name: traffic-dev
+
+services:
+  postgres:
+    # 실행할 PostgreSQL 프로그램과 버전을 지정합니다.
+    image: postgres:18.7-bookworm
+    environment:
+      # 이번 실습에서 만들 데이터베이스와 사용자 이름입니다.
+      POSTGRES_DB: traffic
+      POSTGRES_USER: traffic
+      # 실제 비밀번호는 .env 파일에서 가져옵니다.
+      POSTGRES_PASSWORD: ${TRAFFIC_DB_PASSWORD:?Set TRAFFIC_DB_PASSWORD in .env}
+    ports:
+      # 내 PC에서만 5432번 포트로 접속하도록 설정합니다.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # DB 데이터를 컨테이너와 별도의 저장 공간에 보관합니다.
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      # 단순 실행 여부가 아니라 DB가 접속을 받을 준비가 됐는지 확인합니다.
+      test: ["CMD-SHELL", "pg_isready -U traffic -d traffic"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  kafka:
+    image: apache/kafka:4.4.0
+    ports:
+      - "127.0.0.1:9092:9092"
+    environment:
+      # 개발용 Kafka 한 대가 기록 저장과 관리 역할을 함께 맡습니다.
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+
+      # PC에서 접속하는 주소와 컨테이너끼리 접속하는 주소를 구분합니다.
+      KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://127.0.0.1:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+
+      # 서버 한 대로 실습하므로 복제본 수를 1로 맞춥니다.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:19092", "--list"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 12
+
+  spark:
+    image: spark:4.3.0-python3
+    # Spark는 필요할 때만 실행하도록 분리합니다.
+    profiles: ["tools"]
+    working_dir: /workspace
+    volumes:
+      # PC의 프로젝트 폴더를 컨테이너의 /workspace에서 볼 수 있게 합니다.
+      - .:/workspace
+    stdin_open: true
+    tty: true
+    command:
+      - /opt/spark/bin/pyspark
+      # Kafka와 PostgreSQL에 연결할 때 필요한 Spark용 라이브러리입니다.
+      - --packages
+      - org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0,org.postgresql:postgresql:42.7.15
+      - --conf
+      - spark.jars.ivy=/tmp/traffic-ivy
+      # 한 컴퓨터에서 두 작업 스레드로 계산합니다.
+      - --master
+      - local[2]
+      - --driver-memory
+      - 1g
+      # 계산에 사용하는 시간대를 UTC로 통일합니다.
+      - --conf
+      - spark.sql.session.timeZone=UTC
+
+volumes:
+  # Docker가 관리할 데이터 저장 공간의 이름입니다.
+  pg_data:
+  kafka_data:
