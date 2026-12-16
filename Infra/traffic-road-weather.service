@@ -1,0 +1,23 @@
+[Unit]
+Description=Traffic Twin road weather MQTT collector
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# 기존 교통 수집기와 분리해 ubuntu 계정으로 실행한다.
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/traffic
+ExecStart=/home/ubuntu/traffic/.venv/bin/python -B -u /home/ubuntu/traffic/Collector/collect_road_weather.py
+
+# 중복 실행으로 종료된 경우를 제외하고 20초 뒤 다시 시작한다.
+Restart=always
+RestartSec=20s
+RestartPreventExitStatus=75
+
+# 생성하는 파일의 접근 권한을 제한한다.
+UMask=0027
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
