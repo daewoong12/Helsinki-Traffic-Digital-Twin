@@ -4,7 +4,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-# 기존 교통 수집기와 분리해 ubuntu 계정으로 실행한다.
+# 설정 파일 및 공통 모듈과 함께 배포한다. 교통 수집과 별도 프로세스로 실행한다.
 Type=simple
 User=ubuntu
 WorkingDirectory=/home/ubuntu/traffic

@@ -1,0 +1,21 @@
+[Unit]
+Description=Traffic Twin Ring I MQTT collector
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# 기존 서비스 이름과 실행 파일을 유지하며 두 자료의 잠금은 따로 관리한다.
+Type=exec
+User=ubuntu
+WorkingDirectory=/home/ubuntu/traffic
+ExecStart=/home/ubuntu/traffic/.venv/bin/python -B -u /home/ubuntu/traffic/Collector/collect_ring1.py
+Restart=always
+RestartSec=10s
+# 다른 프로세스가 이미 같은 자료를 기록 중이면 중복 재시작을 멈춘다.
+RestartPreventExitStatus=75
+KillSignal=SIGINT
+UMask=0027
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
