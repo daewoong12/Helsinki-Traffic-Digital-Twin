@@ -1,14 +1,19 @@
 import argparse
 import json
 import math
+import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 
-project_root = Path(__file__).resolve().parents[1]
-data_folder = project_root / "Data" / "mqtt" / "ring1"
-map_path = project_root / "Data" / "geo" / "ring1_stations.geojson"
+# 기존 파일 실행 명령과 프로젝트 루트의 python -m 명령을 모두 지원한다.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from Config.settings import DATA, RING1, station_ids
+
+data_folder = DATA / "mqtt" / RING1.name
 korea_time = timezone(timedelta(hours=9))
 
 # 실측 주기와 비교할 임시 점검 기준입니다. 공백만으로 장비 고장이나 기록 유실을 확정하지 않습니다.
@@ -16,7 +21,7 @@ gap_multiplier = 2
 
 
 def get_check_time():
-    """실행 시각을 한 번만 정해 관측소 10곳에 똑같이 적용합니다."""
+    """실행 시각을 한 번만 정해 모든 관측소에 똑같이 적용합니다."""
     parser = argparse.ArgumentParser(description="Kehä I 전체 관측소의 최근 24시간 수집 품질을 검사합니다.")
     parser.add_argument("--at", help="한국 시각으로 검사 종료 시각을 지정합니다. 생략하면 현재 시각입니다.")
     options = parser.parse_args()
@@ -46,7 +51,7 @@ def read_station(station_id, check_time):
 
     # 파일명은 UTC(협정 세계시) 기준입니다. 최근 24시간은 어제와 오늘 파일에 걸칠 수 있습니다.
     for file_date in (start_time.date(), check_time.date()):
-        file_path = data_folder / f"tms_{station_id}_{file_date}.jsonl"
+        file_path = data_folder / RING1.filename(str(station_id), file_date)
         if not file_path.is_file():
             continue
 
@@ -67,9 +72,9 @@ def read_station(station_id, check_time):
 
                     sensor_id = record["sensor_id"]
                     data = record["data"]
-                    if record["station_id"] != station_id or type(sensor_id) is not int:
+                    if record[RING1.station_field] != station_id or type(sensor_id) is not int:
                         raise ValueError("관측소 또는 센서 번호를 확인하세요.")
-                    if record["topic"] != f"tms-v2/{station_id}/{sensor_id}":
+                    if record["topic"] != f"{RING1.topic}/{station_id}/{sensor_id}":
                         raise ValueError("MQTT 주제와 관측소·센서 번호가 다릅니다.")
                     if type(data["time"]) not in (int, float) or not math.isfinite(data["time"]):
                         raise ValueError("원천 시각이 올바르지 않습니다.")
@@ -171,15 +176,11 @@ def main():
           f"{display_time(check_time.timestamp())} 직전까지")
 
     # 수집기와 같은 지도에서 전체 관측소를 가져와 파일이 없는 곳도 표시합니다.
-    with map_path.open(encoding="utf-8-sig") as map_file:
-        points = json.load(map_file)["features"]
-    station_ids = sorted({int(point["properties"]["id"]) for point in points})
-    if not station_ids:
-        raise SystemExit("지도에서 관측소를 찾지 못했습니다.")
+    selected = sorted(int(number) for number in station_ids(RING1.name))
 
     totals = Counter()
     statuses = Counter()
-    for station_id in station_ids:
+    for station_id in selected:
         records_by_sensor, counts = read_station(station_id, check_time)
         totals.update(counts)
         if not records_by_sensor:
@@ -196,7 +197,7 @@ def main():
             totals["gaps"] += gap_count
             totals["nulls"] += null_count
 
-    print(f"\n수신 관측소 {totals['stations']}/{len(station_ids)}곳 | 수신 조합 {totals['pairs']}개"
+    print(f"\n수신 관측소 {totals['stations']}/{len(selected)}곳 | 수신 조합 {totals['pairs']}개"
           f" | 전체 {totals['records']:,}건")
     print(f"센서별 공백 합계 {totals['gaps']}회 | null {totals['nulls']}건"
           f" | 형식 오류 {totals['invalid']}건 | 끝줄 보류 {totals['pending']}건")
