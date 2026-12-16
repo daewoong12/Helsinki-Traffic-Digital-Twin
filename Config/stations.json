@@ -1,0 +1,10 @@
+{
+  "ring1": [20036, 23011, 23116, 23118, 23126, 23145, 23146, 23147, 23148, 23149],
+  "road_weather": [
+    {"id": 1055, "name": "Turvesuo"},
+    {"id": 1092, "name": "Mestarintunneli"},
+    {"id": 1096, "name": "Vallikallio"},
+    {"id": 1034, "name": "Pirkkola"},
+    {"id": 1004, "name": "Jakomäki"}
+  ]
+}
