@@ -47,6 +47,12 @@ ARCHIVE_START = {
     MESSAGE_SOURCE: date(2026, 12, 17),
 }
 
+# SQLite는 한 파일에 계속 쌓인다. 관측소별 JSONL 마감과 별도로 최초 사본과 이후 추가분을 관리한다.
+DATABASE_FILES = {
+    "helsinki_calendar": "calendar.sqlite3",
+    "fmi_forecast": "forecast.sqlite3",
+}
+
 
 def archive_sources(day):
     """서버 마감과 PC 동기화가 같은 날짜에 같은 묶음을 기대하도록 한다."""

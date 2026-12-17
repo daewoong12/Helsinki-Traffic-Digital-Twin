@@ -11,6 +11,7 @@ create는 실행한 컴퓨터의 Data/mqtt에서 읽고 공지는 Data/history�
 """
 
 import argparse
+import sqlite3
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -19,8 +20,9 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from Config.settings import ARCHIVE_START, DATA
+from Config.settings import ARCHIVE_START, DATA, DATABASE_FILES
 from Storage.archive import ERRORS, create_archive, verify_archive
+from Storage.sqlite_archive import verify_database_bundle
 
 
 def report(action, manifest):
@@ -52,9 +54,14 @@ def main():
     if args.command != "create":
         try:
             output = args.destination if args.command == "restore" else None
+            if args.bundle.parent.name in DATABASE_FILES:
+                if output:
+                    raise ValueError("SQLite는 PC에서 python -B -m Pipeline.sync_archives --offline-databases 로 최초 사본부터 복구하세요.")
+                print(f"SQLite 검증 완료 | {args.bundle} | {verify_database_bundle(args.bundle)}")
+                return 0
             report("복구 완료" if output else "검증 완료", verify_archive(args.bundle, output))
             return 0
-        except ERRORS as error:
+        except (*ERRORS, sqlite3.Error) as error:
             print(f"실패 | {args.bundle} | {error}", file=sys.stderr)
             return 1
 

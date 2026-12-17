@@ -1,12 +1,14 @@
 import argparse
 import json
+import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from Config.settings import MESSAGE_SOURCE, SOURCES, archive_sources
+from Config.settings import DATABASE_FILES, MESSAGE_SOURCE, SOURCES, archive_sources
 from Pipeline.archive_data import report
 from Storage.archive import ERRORS, create_archive, file_state
 from Storage.message_archive import message_paths
+from Storage.sqlite_archive import archive_database
 
 def signature(data_dir, source, day):
     # 원본과 압축본의 이름, 크기, 수정 시각 등을 비교합니다.
@@ -109,6 +111,16 @@ def main():
 
         # 다음 날짜로 이동합니다.
         day += timedelta(days=1)
+
+    # 기존 세 수집원과 독립적으로 각 SQLite 사본을 검증한다. 한쪽 실패로 다른 백업을 막지 않는다.
+    for source in DATABASE_FILES:
+        try:
+            created = archive_database(args.data_dir, source, today)
+            processed += created
+            skipped += int(not created)
+        except (*ERRORS, sqlite3.Error) as error:
+            print(f"SQLite 실패 | {source} | {error}")
+            failed += 1
 
     print(
         f"처리 {processed} | "
