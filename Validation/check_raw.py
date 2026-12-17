@@ -1,9 +1,11 @@
-"""PC의 Data/raw에서 교통·기상·공지 원본을 날짜별로 검사한다. 파일을 변경하지 않는다."""
+"""PC의 Data/raw에서 날짜별 원본과 SQLite 복구 결과를 읽기 전용으로 검사한다."""
 import argparse
 import json
 import math
+import sqlite3
 import sys
 from collections import Counter, defaultdict
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
@@ -12,10 +14,12 @@ from statistics import median
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from Config.settings import ARCHIVE_START, DATA, MESSAGE_SOURCE, SOURCES, load_stations
+from Config.settings import ARCHIVE_START, DATA, DATABASE_FILES, MESSAGE_SOURCE, SOURCES, load_stations
 from Storage.archive import (
     ERRORS, RAW_FOLDER, archive_digest, check_message_folder, raw_directory, read_manifest, snapshot,
 )
+from Storage.sqlite_archive import database_state, read_only
+from Storage.sqlite_sync import database_bundles
 
 korea_time = timezone(timedelta(hours=9))
 
@@ -27,7 +31,8 @@ def read_arguments(source):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DATA, help="프로젝트의 Data 폴더")
     if source is None:
-        parser.add_argument("--source", choices=ARCHIVE_START, help="생략하면 모든 자료를 검사합니다.")
+        parser.add_argument("--source", choices=[*ARCHIVE_START, *DATABASE_FILES],
+                            help="생략하면 모든 자료를 검사합니다.")
     else:
         parser.set_defaults(source=source.name)
     period = parser.add_mutually_exclusive_group()
@@ -35,6 +40,8 @@ def read_arguments(source):
     period.add_argument("--at", type=datetime.fromisoformat, help="직전 24시간의 종료 시각. 시간대 생략 시 한국 시각")
     parser.add_argument("--sensors", action="store_true", help="관측소와 센서별 상세 결과를 표시합니다.")
     options = parser.parse_args()
+    if options.source in DATABASE_FILES and (options.at or options.date):
+        parser.error("SQLite는 누적 DB를 검사합니다. --date와 --at을 빼고 실행하세요.")
     if options.at and options.source == MESSAGE_SOURCE:
         parser.error("공지는 UTC 수신일 기준입니다. --date YYYY-MM-DD를 사용하세요.")
     return options
@@ -259,11 +266,33 @@ def check_period(data_dir, source, end, detailed):
 def main(source=None):
     options = read_arguments(source)
     # --at은 연속 24시간 센서 검사다. 기본 전체 검사에는 일별 공지까지 포함한다.
-    sources = [options.source] if options.source else (SOURCES if options.at else ARCHIVE_START)
+    sources = [options.source] if options.source else list(SOURCES if options.at else ARCHIVE_START)
+    if not options.source and not options.at and not options.date:
+        sources.extend(DATABASE_FILES)
     message_keys = set()
     print("PC 검사 경로 |", options.data_dir / RAW_FOLDER)
     checked = failed = total = 0
     for selected in sources:
+        if selected in DATABASE_FILES:
+            # 날짜별 파일을 합친 결과가 최신 검증 목록의 모든 행과 일치해야 한다.
+            target = options.data_dir / RAW_FOLDER / selected / DATABASE_FILES[selected]
+            if not options.source and not target.exists() and not (options.data_dir / "archive" / selected).exists():
+                continue
+            checked += 1
+            try:
+                bundles, _ = database_bundles(options.data_dir, selected)
+                with closing(read_only(target)) as database:
+                    actual = database_state(database, selected)
+                if actual != bundles[-1]["state"]:
+                    raise ValueError("SQLite 원본과 마감 목록 불일치")
+                counts = {name: details["rows"] for name, details in actual["tables"].items()}
+                # 모델 판본은 메타데이터이므로 지점별 값 행 수와 중복 합산하지 않는다.
+                total += counts.get("history", counts.get("forecast_values", 0))
+                print(f"{selected} | {bundles[-1]['period']} | {counts} | SQLite 원본 일치")
+            except (*ERRORS, sqlite3.Error) as error:
+                print(f"검사 실패 | {selected} | {error}")
+                failed += 1
+            continue
         for end in periods(options.data_dir, selected, options):
             checked += 1
             if options.at:

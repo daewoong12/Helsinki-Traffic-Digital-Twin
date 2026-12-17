@@ -1,15 +1,18 @@
 """EC2에서 마감한 날짜를 PC의 압축본과 원본 폴더에 동기화한다."""
+import argparse
 import logging
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
-from Config.settings import ARCHIVE_START, DATA, MESSAGE_SOURCE, archive_sources
+from Config.settings import ARCHIVE_START, DATA, DATABASE_FILES, MESSAGE_SOURCE, archive_sources
 from Storage.archive import (
     ARCHIVE, MANIFEST, ERRORS, check_message_folder, read_manifest, raw_directory,
     snapshot, staging_directory, verify_archive, verify_contents,
 )
 from Storage.sync import archive_inventory, check_file, download_bundle
+from Storage.sqlite_sync import sync_database
 
 # EC2와 같은 시작일을 사용한다. 공지 수집 전의 날짜는 요청하지 않는다.
 FIRST_DAY = min(ARCHIVE_START.values())
@@ -62,6 +65,10 @@ def sync_one(index, source, day, message_keys=None):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline-databases", action="store_true",
+                        help="EC2 연결 없이 PC 압축본에서 두 SQLite 데이터베이스만 검사·복구")
+    options = parser.parse_args()
     log_dir = DATA / "archive"
     log_dir.mkdir(parents=True, exist_ok=True)
     handlers = [logging.FileHandler(log_dir / "sync.log", encoding="utf-8")]
@@ -71,7 +78,7 @@ def main():
                         format="%(asctime)s %(levelname)s %(message)s")
     logging.info("동기화 시작")
     try:
-        index = archive_inventory()
+        index = None if options.offline_databases else archive_inventory()
     except (OSError, ValueError, subprocess.SubprocessError):
         logging.exception("EC2 목록 조회 실패")
         return 1
@@ -81,7 +88,7 @@ def main():
     day = FIRST_DAY
     message_keys = set()
     counts = {"다운로드": 0, "기존": 0, "실패": 0}
-    while day < end:
+    while index is not None and day < end:
         for source in archive_sources(day):
             try:
                 action = sync_one(index, source, day, message_keys)
@@ -92,6 +99,16 @@ def main():
                 logging.error("실패 | %s | %s | %s", source, day, error)
                 counts["실패"] += 1
         day += timedelta(days=1)
+
+    # 로그인 때는 최초 사본을 바로 받고, 이후에는 09:30 기준으로 빠진 마감분만 추가한다.
+    for source in DATABASE_FILES:
+        try:
+            downloaded, _ = sync_database(DATA, source, end, index)
+            counts["다운로드"] += downloaded
+            counts["기존"] += int(not downloaded)
+        except (*ERRORS, sqlite3.Error, subprocess.SubprocessError) as error:
+            logging.error("SQLite 실패 | %s | %s", source, error)
+            counts["실패"] += 1
 
     logging.info("다운로드 %d | 기존 %d | 실패 %d",
                  counts["다운로드"], counts["기존"], counts["실패"])
