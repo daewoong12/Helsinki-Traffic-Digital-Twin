@@ -17,22 +17,28 @@ class StationCollector:
         self.directory = directory
         # +는 지점 아래 모든 센서를 뜻한다. 재접속 시 같은 목록으로 다시 구독한다.
         self.subscriptions = [(f"{source.topic}/{number}/+", 0) for number in sorted(self.stations)]
+        # Digitraffic 권장 방식으로 관측이 뜸할 때도 연결에 수신 트래픽을 유지한다.
+        if source.status_topic:
+            self.subscriptions.append((source.status_topic, 0))
         self.reported = set()
 
     def on_connect(self, client, userdata, flags, reason_code, properties):
         if reason_code.is_failure:
             raise ConnectionError(f"연결 거부 | {reason_code}")
+        # 재연결한 뒤에도 상태 알림을 처음 받았을 때 한 번만 기록한다.
+        self.reported.discard(self.source.status_topic)
         result, _ = client.subscribe(self.subscriptions)
         if result != mqtt.MQTT_ERR_SUCCESS:
             raise ConnectionError(f"구독 요청 실패 | {result}")
-        print("구독 요청", len(self.subscriptions), flush=True)
+        print("구독 요청", len(self.stations), flush=True)
 
     def on_subscribe(self, client, userdata, mid, reason_codes, properties):
         if not reason_codes or len(reason_codes) != len(self.subscriptions) or any(
             code.is_failure for code in reason_codes
         ):
             raise ConnectionError(f"구독 결과 확인 필요 | {reason_codes}")
-        print(f"구독 승인 {len(reason_codes)}곳 | 수신 대기", flush=True)
+        extra = " + 상태 알림" if self.source.status_topic else ""
+        print(f"구독 승인 {len(self.stations)}곳{extra} | 수신 대기", flush=True)
 
     def save(self, message, received_at):
         """토픽과 본문을 검사하고 저장한다. 수신 시각을 인자로 받아 자정 경계도 재현한다."""
@@ -65,6 +71,12 @@ class StationCollector:
         return station, sensor, data
 
     def on_message(self, client, userdata, message):
+        # 상태 알림에는 관측소와 센서가 없다. 원본 저장과 수신 통계에서 제외한다.
+        if message.topic == self.source.status_topic:
+            if message.topic not in self.reported:
+                print("상태 알림 수신 |", message.topic, flush=True)
+                self.reported.add(message.topic)
+            return
         try:
             station, sensor, data = self.save(message, datetime.now(timezone.utc))
         except (ValueError, TypeError) as error:
@@ -114,7 +126,7 @@ def run_collector(source, stations, check_config=False):
     collector = StationCollector(source, stations, directory)
     if check_config:
         # 설정 검사는 원본 파일·잠금 파일·MQTT 연결을 만들지 않는다.
-        print(f"{source.name} | {len(collector.subscriptions)}곳 | {source.topic} | {directory}")
+        print(f"{source.name} | {len(collector.stations)}곳 | {source.topic} | {directory}")
         return 0
 
     if not sys.platform.startswith("linux"):

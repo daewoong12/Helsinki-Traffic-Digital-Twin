@@ -17,13 +17,18 @@ class SensorSource:
     topic: str
     station_field: str
     prefix: str
+    # 관측 메시지 사이에 긴 공백이 있는 자료만 상태 알림을 함께 받는다.
+    status_topic: str | None = None
 
     def filename(self, station: str, day: date) -> str:
         return f"{self.prefix}_{station}_{day}.jsonl"
 
 
 RING1 = SensorSource("ring1", "tms-v2", "station_id", "tms")
-ROAD_WEATHER = SensorSource("road_weather", "weather-v2", "weather_station_id", "weather")
+ROAD_WEATHER = SensorSource(
+    "road_weather", "weather-v2", "weather_station_id", "weather",
+    status_topic="weather-v2/status",
+)
 SOURCES = {source.name: source for source in (RING1, ROAD_WEATHER)}
 
 
