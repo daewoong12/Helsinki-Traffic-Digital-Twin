@@ -1,0 +1,19 @@
+[Unit]
+Description=Traffic Twin Finnish Meteorological Institute forecast collection
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=1200
+StartLimitBurst=3
+
+[Service]
+# 최신 모델 전환이나 일시적인 통신 오류는 3분 후 다시 시도한다.
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/traffic
+ExecStart=/home/ubuntu/traffic/.venv/bin/python -B -u -m Pipeline.collect_fmi_forecast
+TimeoutStartSec=5min
+Restart=on-failure
+RestartSec=3min
+Nice=10
+UMask=0027
+NoNewPrivileges=true
