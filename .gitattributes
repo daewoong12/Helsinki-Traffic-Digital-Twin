@@ -1,3 +1,7 @@
 # Unreal 바이너리 에셋과 맵은 LFS로 보관해 Git 이력의 크기를 줄입니다.
 *.uasset filter=lfs diff=lfs merge=lfs -text
 *.umap filter=lfs diff=lfs merge=lfs -text
+
+# Windows에서 복제해도 EC2에 올리는 서비스와 타이머는 Linux 줄바꿈을 유지합니다.
+Infra/systemd/*.service text eol=lf
+Infra/systemd/*.timer text eol=lf

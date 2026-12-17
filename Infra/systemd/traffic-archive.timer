@@ -1,0 +1,12 @@
+[Unit]
+Description=Traffic Twin daily archive timer
+
+[Timer]
+# 한국 시간 매일 오전 9시 15분에 실행합니다.
+OnCalendar=*-*-* 00:15:00 UTC
+AccuracySec=1s
+Persistent=true
+Unit=traffic-archive.service
+
+[Install]
+WantedBy=timers.target

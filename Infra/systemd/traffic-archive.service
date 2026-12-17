@@ -1,0 +1,14 @@
+[Unit]
+Description=Traffic Twin daily archive
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/traffic-tools
+
+# 16일을 첫 검증 기준일로 사용합니다.
+ExecStart=/home/ubuntu/traffic/.venv/bin/python -B -u -m Pipeline.archive_daily --data-dir /home/ubuntu/traffic/Data --start 2026-12-16
+
+Nice=10
+UMask=0027
+NoNewPrivileges=true
