@@ -1,15 +1,21 @@
-"""기상 수집기에 접속하지 않고 최근 파일을 검사한다. API 비교는 --compare일 때만 실행한다."""
+"""PC에서 직접 실행하면 날짜별 원본을, EC2 수집기의 --check에서는 실시간 원본을 검사한다."""
 import json
+import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import requests
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from Collector.api_client import fetch_json
 from Config.settings import DATA, ROAD_WEATHER
 
 
-def data_path(station, received_at):
+def live_data_path(station, received_at):
+    # EC2의 최근 15분 점검은 마감된 PC 백업과 분리한다.
     return DATA / "mqtt" / ROAD_WEATHER.name / ROAD_WEATHER.filename(station, received_at.date())
 
 
@@ -19,8 +25,8 @@ def read_recent(station, now):
 
     # UTC 자정 직후에는 전날과 오늘 파일을 모두 읽는다.
     paths = {
-        data_path(station, start),
-        data_path(station, now),
+        live_data_path(station, start),
+        live_data_path(station, now),
     }
 
     counts = Counter()
@@ -230,3 +236,9 @@ def check_files(options, stations):
             return 1
 
     return 0 if active == total and errors == 0 else 1
+
+
+if __name__ == "__main__":
+    from Validation.check_raw import main
+
+    raise SystemExit(main(ROAD_WEATHER))
