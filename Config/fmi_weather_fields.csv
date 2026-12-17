@@ -1,0 +1,69 @@
+series,parameter_id,field,description_ko,unit
+observations,1,t2m,기온,°C
+observations,29,rh,상대습도,%
+observations,32,td,이슬점 온도,°C
+observations,37,p_sea,해면기압,hPa
+observations,38,p0_pt1m_avg,관측소 기압,hPa
+observations,54,vis,수평 시정거리,m
+observations,56,wawa,현재 일기 현상,코드
+observations,41,ws_10min,10분 평균 풍속,m/s
+observations,44,wd_10min,10분 평균 풍향,°
+observations,47,wg_10min,10분 최대 돌풍,m/s
+observations,42,ws_pt2m_avg,2분 평균 풍속,m/s
+observations,45,wd_pt2m_avg,2분 평균 풍향,°
+observations,153,wg_pt2m_max,2분 최대 돌풍,m/s
+observations,61,r_1h,1시간 누적 강수량,mm
+observations,67,ri_10min,10분 평균 강수 강도,mm/h
+observations,84,snow_aws,자동 적설 깊이,cm
+observations,119,n_man,구름의 양,1/8
+observations,120,clhb,구름 밑면 높이,m
+observations,132,clhb1_pt1m_instant,첫 번째 구름층 하단 높이,m
+observations,133,clhb2_pt1m_instant,두 번째 구름층 하단 높이,m
+observations,134,clhb3_pt1m_instant,세 번째 구름층 하단 높이,m
+observations,270,tg_pt1m_avg,지면 온도,°C
+observations,23,minimumgroundtemperature06,12시간 최저 지면 온도,°C
+observations,171,prao_pt1h_acc,광학식 1시간 누적 강수량,mm
+observations,173,prio_pt10m_avg,광학식 10분 평균 강수 강도,mm/h
+observations,174,prio_pt1h_max,광학식 1시간 최대 강수 강도,mm/h
+observations,609,snqn_pt10m_instant,적설 측정 품질 지수,지수
+observations,610,snd_pt10m_std,10분 적설 깊이 표준편차,cm
+observations,91,sund_1min,분당 일조 시간,s
+observations,92,glob_1min,수평면 전천 일사량,W/m²
+observations,94,diff_1min,산란 일사량,W/m²
+observations,95,dir_1min,직달 일사량,W/m²
+observations,97,uvb_u,자외선 지수,지수
+observations,98,lwin_1min,하향 장파 복사량,W/m²
+observations,131,uvbdiff_pt1m_avg,산란 자외선 지수,지수
+observations,11,ta_pt1h_avg,1시간 평균 기온,°C
+observations,12,ta_pt1h_max,1시간 최고 기온,°C
+observations,13,ta_pt1h_min,1시간 최저 기온,°C
+observations,34,rh_pt1h_avg,1시간 평균 상대습도,%
+observations,48,ws_pt1h_avg,1시간 평균 풍속,m/s
+observations,49,ws_pt1h_max,1시간 최대 풍속,m/s
+observations,50,ws_pt1h_min,1시간 최소 풍속,m/s
+observations,51,wd_pt1h_avg,1시간 평균 풍향,°
+observations,52,wg_pt1h_max,1시간 최대 돌풍,m/s
+observations,68,pri_pt1h_max,1시간 최대 강수 강도,mm/h
+observations,71,pa_pt1h_avg,1시간 평균 기압,hPa
+observations,72,wawa_pt1h_rank,1시간 대표 일기 현상,코드
+observations,100,sund_pt1h_sum,1시간 일조 시간,h
+observations,103,diff_pt1h_sum,1시간 산란 일사 합계,kJ/m²
+observations,104,dir_pt1h_sum,1시간 직달 일사 합계,kJ/m²
+observations,106,uvb_pt1h_avg,1시간 평균 자외선 지수,지수
+observations,107,lwin_pt1h_sum,1시간 하향 장파 복사 합계,kJ/m²
+observations,611,glob_pt1h_sum,1시간 전천 일사 합계,kJ/m²
+observations,508,qbcpm25_pt1h_avg,1시간 평균 PM2.5 내 흑색탄소 농도,µg/m³
+observations,39,paa_pt3h_avg,3시간 기압 변화 경향,코드
+observations,40,pa_pt10m_avg,3시간 기압 변화량,hPa
+observations,53,ws_pt3h_max,3시간 최대 풍속,m/s
+observations,152,wst_pt3h_rank,3시간 내 최대 풍속 발생 시점,코드
+daily,24,tday,일평균 기온,°C
+daily,25,tmax,일 최고 기온,°C
+daily,26,tmin,일 최저 기온,°C
+daily,399,rrday,일 누적 강수량,mm
+daily,400,snow,일별 적설 깊이,cm
+daily,584,rh_p1d_avg,일평균 상대습도,%
+daily,585,pa_p1d_avg,일평균 기압,hPa
+daily,109,sund_p1d_sum,일조 시간 합계,h
+daily,110,glob_p1d_sum,하루 전천 일사 합계,kJ/m²
+daily,112,diff_p1d_sum,하루 산란 일사 합계,kJ/m²
