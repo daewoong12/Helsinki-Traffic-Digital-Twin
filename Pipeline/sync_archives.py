@@ -2,20 +2,20 @@
 import logging
 import subprocess
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
-from Config.settings import DATA, SOURCES
+from Config.settings import ARCHIVE_START, DATA, MESSAGE_SOURCE, archive_sources
 from Storage.archive import (
-    ARCHIVE, MANIFEST, ERRORS, read_manifest, raw_directory,
+    ARCHIVE, MANIFEST, ERRORS, check_message_folder, read_manifest, raw_directory,
     snapshot, staging_directory, verify_archive, verify_contents,
 )
 from Storage.sync import archive_inventory, check_file, download_bundle
 
-# 두 자료가 모두 EC2에서 압축되기 시작한 UTC 날짜입니다.
-FIRST_DAY = date(2026, 12, 16)
+# EC2와 같은 시작일을 사용한다. 공지 수집 전의 날짜는 요청하지 않는다.
+FIRST_DAY = min(ARCHIVE_START.values())
 
 
-def sync_one(index, source, day):
+def sync_one(index, source, day, message_keys=None):
     key = f"./{source}/{day}"
     if f"{key}/{MANIFEST}" not in index or f"{key}/{ARCHIVE}" not in index:
         raise ValueError("EC2 압축본 또는 검증 목록이 아직 없습니다.")
@@ -36,6 +36,17 @@ def sync_one(index, source, day):
         check_file(bundle / MANIFEST, digest)
         manifest = read_manifest(bundle, expected=(source, day))
         action = "기존"
+
+    if source == MESSAGE_SOURCE:
+        # 무수신일에도 빈 날짜 폴더를 만들고 이후에는 내용이 일치할 때만 재사용한다.
+        if raw_folder.exists():
+            check_message_folder(raw_folder, manifest, message_keys)
+        else:
+            verify_contents(bundle / ARCHIVE, manifest["files"], raw_folder,
+                            message_day=day, previous_keys=message_keys)
+        count = sum(details["lines"] for details in manifest["files"].values())
+        logging.info("공지 원본 일치 | %s | %d건 | %s", day, count, action)
+        return action
 
     # 이미 받은 압축본만 있어도 인터넷 재전송 없이 복구합니다.
     files = manifest["files"]
@@ -68,11 +79,12 @@ def main():
     # 서버 압축에 여유를 두고 한국 오전 9시 30분부터 전날을 포함합니다.
     end = (datetime.now(timezone.utc) - timedelta(minutes=30)).date()
     day = FIRST_DAY
+    message_keys = set()
     counts = {"다운로드": 0, "기존": 0, "실패": 0}
     while day < end:
-        for source in SOURCES:
+        for source in archive_sources(day):
             try:
-                action = sync_one(index, source, day)
+                action = sync_one(index, source, day, message_keys)
                 counts[action] += 1
                 if action == "다운로드":
                     logging.info("다운로드 완료 | %s | %s", source, day)

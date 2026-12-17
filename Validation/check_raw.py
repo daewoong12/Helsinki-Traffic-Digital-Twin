@@ -1,4 +1,4 @@
-"""PC의 Data/raw에서 교통·기상 원본을 날짜별로 검사한다. 파일을 변경하지 않는다."""
+"""PC의 Data/raw에서 교통·기상·공지 원본을 날짜별로 검사한다. 파일을 변경하지 않는다."""
 import argparse
 import json
 import math
@@ -12,8 +12,10 @@ from statistics import median
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from Config.settings import DATA, SOURCES, load_stations
-from Storage.archive import ERRORS, RAW_FOLDER, archive_digest, raw_directory, read_manifest, snapshot
+from Config.settings import ARCHIVE_START, DATA, MESSAGE_SOURCE, SOURCES, load_stations
+from Storage.archive import (
+    ERRORS, RAW_FOLDER, archive_digest, check_message_folder, raw_directory, read_manifest, snapshot,
+)
 
 korea_time = timezone(timedelta(hours=9))
 
@@ -25,17 +27,20 @@ def read_arguments(source):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DATA, help="프로젝트의 Data 폴더")
     if source is None:
-        parser.add_argument("--source", choices=SOURCES, help="생략하면 모든 자료를 검사합니다.")
+        parser.add_argument("--source", choices=ARCHIVE_START, help="생략하면 모든 자료를 검사합니다.")
     else:
         parser.set_defaults(source=source.name)
     period = parser.add_mutually_exclusive_group()
     period.add_argument("--date", type=date.fromisoformat, help="UTC 수신 날짜 YYYY-MM-DD")
     period.add_argument("--at", type=datetime.fromisoformat, help="직전 24시간의 종료 시각. 시간대 생략 시 한국 시각")
     parser.add_argument("--sensors", action="store_true", help="관측소와 센서별 상세 결과를 표시합니다.")
-    return parser.parse_args()
+    options = parser.parse_args()
+    if options.at and options.source == MESSAGE_SOURCE:
+        parser.error("공지는 UTC 수신일 기준입니다. --date YYYY-MM-DD를 사용하세요.")
+    return options
 
 
-def periods(data_dir, source, options):
+def periods(data_dir, source_name, options):
     # --at은 기존 교통 검사와 동일하게 종료 시각을 제외한다.
     if options.at:
         end = options.at if options.at.tzinfo else options.at.replace(tzinfo=korea_time)
@@ -45,7 +50,7 @@ def periods(data_dir, source, options):
     # 백업만 있고 복구가 빠진 날짜도 찾는다. 수집을 시작하기 전의 기상 자료는 생성하지 않는다.
     days = set()
     for section in (RAW_FOLDER, "archive"):
-        for path in (data_dir / section / source.name).glob("????-??-??"):
+        for path in (data_dir / section / source_name).glob("????-??-??"):
             if path.is_dir():
                 days.add(date.fromisoformat(path.name))
     if options.date:
@@ -253,7 +258,9 @@ def check_period(data_dir, source, end, detailed):
 
 def main(source=None):
     options = read_arguments(source)
-    sources = [SOURCES[options.source]] if options.source else SOURCES.values()
+    # --at은 연속 24시간 센서 검사다. 기본 전체 검사에는 일별 공지까지 포함한다.
+    sources = [options.source] if options.source else (SOURCES if options.at else ARCHIVE_START)
+    message_keys = set()
     print("PC 검사 경로 |", options.data_dir / RAW_FOLDER)
     checked = failed = total = 0
     for selected in sources:
@@ -263,11 +270,21 @@ def main(source=None):
                 print(f"한국 시각 {display_time(end.timestamp() - 86400)}부터 "
                       f"{display_time(end.timestamp())} 직전까지")
             try:
-                count, valid = check_period(options.data_dir, selected, end, options.sensors or bool(options.at))
+                if selected == MESSAGE_SOURCE:
+                    day = end.date() - timedelta(days=1)
+                    bundle = options.data_dir / "archive" / selected / str(day)
+                    folder = raw_directory(options.data_dir, selected, day)
+                    manifest = read_manifest(bundle, expected=(selected, day))
+                    count = check_message_folder(folder, manifest, message_keys)
+                    print(f"{selected} | UTC {day} | 공지 {count}건 | 중복 0건 | 원본 일치")
+                    valid = True
+                else:
+                    count, valid = check_period(options.data_dir, SOURCES[selected], end,
+                                                options.sensors or bool(options.at))
                 total += count
                 failed += int(not valid)
             except ERRORS as error:
-                print(f"검사 실패 | {selected.name} | {error}")
+                print(f"검사 실패 | {selected} | {error}")
                 failed += 1
     if not checked:
         print("검사할 자료 없음 | 복구할 자료 종류와 UTC 날짜를 확인하세요.", options.date or "")
