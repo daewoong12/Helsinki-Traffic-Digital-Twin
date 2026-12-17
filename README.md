@@ -19,23 +19,29 @@ Unreal 기반 헬싱키 다구간 교통 디지털 트윈의 개발 폴더입니
 - 리전: Sydney, ap-southeast-2
 - 인스턴스 유형: t3.small
 - 운영체제: Ubuntu 24.04 LTS
-- 교통 10곳, 도로 기상 5곳, 사고·돌발상황·공사를 세 서비스에서 독립적으로 수집합니다.
+- 교통 10곳, 도로 기상 5곳, 사고·돌발상황·공사는 세 서비스가 계속 수집합니다. 헬싱키 행사·장소와 핀란드 달력은 6시간마다, 핀란드 기상청(FMI) 예보는 30분마다 확인합니다.
 - 서버 작업 폴더: /home/ubuntu/traffic
 - EC2에서 실시간 원본은 `~/traffic/Data/mqtt`에, API로 처음 확보한 공지는 `~/traffic/Data/history/traffic_messages`에 기록합니다. `~/traffic-tools`에서 실행하는 마감 작업은 같은 데이터 폴더의 `archive`에 압축본을, `archive_state`에 처리 상태를 저장합니다. 두 작업 폴더 모두 사용 중입니다.
 
 ## PC에서 데이터를 찾는 곳
 
-**교통·도로 기상·공지 원본은 `Data/raw`에서 엽니다.** `raw`는 가공 전 원본을 뜻합니다. 자료 종류를 고르고 UTC(협정 세계시) 수신 날짜를 선택하세요. 예를 들어 `2026-12-16` 폴더는 한국 시각 16일 오전 9시부터 17일 오전 9시 직전까지 받은 기록입니다.
+**복구한 자료는 `Data/raw`에서 엽니다.** 교통·도로 기상·공지는 UTC(협정 세계시) 수신 날짜를 선택하세요. 예를 들어 `2026-12-16` 폴더는 한국 시각 16일 오전 9시부터 17일 오전 9시 직전까지 받은 기록입니다. 행사·공휴일과 FMI 예보는 자료별 SQLite 파일 하나에 누적합니다.
 
 ```text
 Data/
 ├── raw/                       가공 전 원본 · 검사와 분석 시작점
 │   ├── ring1/YYYY-MM-DD/      관측소별 교통 원본
 │   ├── road_weather/YYYY-MM-DD/  관측소별 도로 기상 원본
-│   └── traffic_messages/YYYY-MM-DD/  사고·돌발상황·공사 공지
+│   ├── traffic_messages/YYYY-MM-DD/  사고·돌발상황·공사 공지
+│   ├── helsinki_calendar/calendar.sqlite3  행사·장소·공휴일
+│   └── fmi_forecast/forecast.sqlite3       FMI 지점별 예보 이력
 ├── archive/                   날짜별 압축 백업과 검증 목록
 ├── history/                   API로 따로 조회한 과거 이력
+│   ├── tms/                   핀란드 현지 통과일별 차량 원본과 관측소 정보
+│   ├── road_weather/          도로 기상 이력 조회 원본
+│   └── fmi_weather/           핀란드 기상청 관측 이력
 ├── processed/                 과거 이력에서 만든 측정 날짜별 분석용 CSV
+│   ├── tms/                   기간별 차량 파일 확보 현황과 방향별 고정 5분 집계
 │   ├── road_weather_history/  도로 기상 중복 정리 결과
 │   └── fmi_weather/           핀란드 기상청 원래 관측 시각별 표
 │       └── summary/           일별 통계와 관측소별 항목·단위·갱신 간격
@@ -54,10 +60,38 @@ PC의 `C:\unreal11\Traffic`에서 PowerShell을 열고 다음 한 줄로 `Data/r
 | --- | --- |
 | `--date 2026-12-16` | 해당 UTC 날짜에 보관한 모든 종류 |
 | `--source ring1` 또는 `--source road_weather` | 교통 또는 기상 한 종류 |
+| `--source helsinki_calendar` 또는 `--source fmi_forecast` | SQLite 누적 사본과 압축본 전체 검사. 날짜 필터는 사용하지 않습니다. |
 | `--sensors` | 각 관측소와 센서의 갱신 시각과 공백 내역 |
 | `--at "2026-12-16 09:00:00"` | 지정한 한국 시각 직전 24시간. `--date`와 함께 쓰지 않습니다. |
 
 예를 들어 EC2의 `Data/mqtt/road_weather/weather_1055_2026-12-16.jsonl`은 PC에서 `Data/raw/road_weather/2026-12-16/weather_1055_2026-12-16.jsonl`로 읽습니다. PC에 이전 `Data/mqtt` 사본을 만들 필요가 없습니다. 파일은 JSON 한 줄에 수신 기록 한 건을 담습니다.
+
+### PC에서 91일치 차량 통과 기록을 받거나 다시 검사하기
+
+기존 설계의 13주를 기준으로 헬싱키 현지 2026년 9월 17일~12월 16일을 선택했습니다. **PC에서 직접 조회**하므로 EC2의 실시간 수집과 매일 받는 백업은 그대로 작동합니다. PC 프로젝트 루트에서 실행합니다.
+
+1. `Pipeline/download_tms_history.py`가 `Config/stations.json`과 `Data/geo/ring1_stations.geojson`을 대조합니다. 첫 실행 때 [관측소 상세 정보](https://tie.digitraffic.fi/api/tms/v1/stations/23011)의 운영 시작일·방향·과거 번호를 `Data/history/tms/stations/metadata.json`에 저장합니다.
+2. [Fintraffic의 차량 통과 파일](https://www.digitraffic.fi/en/road-traffic/lam/)은 관측소와 현지 날짜별 CSV입니다. `Storage/tms_history.py`가 실시간 번호 `23011`을 과거 번호 `11`로 연결합니다. 2026년 12월 16일은 연중 350일째라 파일명은 `lamraw_11_26_350.csv`입니다. 전날 자료는 통상 핀란드 시각 오전 8~9시에 갱신됩니다.
+
+```powershell
+.\.venv\Scripts\python.exe -B -u -m Pipeline.download_tms_history --start 2026-09-17 --end 2026-12-16
+```
+
+`Data/history/tms/2026-12-16/23011/`의 `.csv.gz`는 압축을 풀면 내려받은 CSV와 바이트 단위로 같습니다. `manifest.json`에 주소, UTC 확보 시각, 행 수, 크기와 원본의 SHA-256 내용 비교값을 남깁니다. 각 통과 기록은 원본 파일명·내용 비교값·1부터 세는 줄 번호로 추적합니다. 같은 기간을 다시 실행하면 검증된 파일은 재사용하고 빠진 파일만 재요청합니다. 기존 파일이 손상됐을 때는 자동으로 덮어쓰지 않습니다.
+
+3. 첫 명령으로 PC 원본만 다시 검사합니다. 두 번째 명령은 확보한 파일을 하루·관측소 하나씩 읽어 `Data/processed/tms/2026-09-17_2026-12-16/`에 두 표를 만듭니다. 두 명령 모두 네트워크를 사용하지 않습니다.
+
+```powershell
+.\.venv\Scripts\python.exe -B -u -m Pipeline.download_tms_history --start 2026-09-17 --end 2026-12-16 --verify-only
+.\.venv\Scripts\python.exe -B -u -m Pipeline.prepare_tms_history --start 2026-09-17 --end 2026-12-16
+```
+
+- `coverage.csv`에서 `before_start`는 관측소 운영 전, `missing_file`은 운영 기간 중 미확보입니다. 누락이 있으면 종료 코드 1로 알리고 집계표에는 미확보 상태를 남깁니다. 파일 검증 오류가 나면 집계를 중단하고 이전 결과를 보존합니다.
+- `traffic_5min.csv`는 관측소·방향·UTC 시작 시각당 한 행입니다. `raw_count`는 해당 시간·방향에 배정된 원본 건수, `valid_vehicle_count`는 오류 표시와 범위 검사를 통과한 검지 수, `mean_speed_kmh`는 유효 속도의 산술평균입니다. 같은 차량의 다른 지점 통과는 별도 검지입니다. 실시간 이동 5분 값과 구분하고 시간당 환산 교통량으로 더하지 않습니다.
+- `status=ok`만 유효한 평균입니다. `no_record`는 무기록, `excluded_only`는 모두 제외, `ambiguous_time`은 서머타임 종료로 두 번 나타나는 현지 시각입니다. 빈 평균을 0으로 채우지 않습니다. 원본 7열은 문서의 소수 초 범위와 다른 값이 있어 원본 그대로 두고 시·분만으로 5분을 나눕니다.
+- 오전 8시 예측 입력에는 07:55 이상 08:00 미만처럼 종료된 구간만 씁니다. `window_end_utc`는 집계 종료 시각입니다. 이 과거 파일은 나중에 확보한 자료이므로 그날의 실시간 도착을 증명하지 않습니다.
+
+출처는 [Fintraffic / Digitraffic](https://www.digitraffic.fi/en/terms-of-service/)이며 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)으로 제공됩니다. 원본을 무손실 압축했고 두 분석표는 시간 변환·품질 검사·집계를 거쳐 생성했습니다.
 
 ### 12월 14·15일 기상 이력 보기
 
@@ -84,9 +118,79 @@ PC의 리팩터링 버전은 교통과 기상을 별도 서비스로 실행합�
 | 실시간 수신 | `Collector/collect_ring1.py`와 `Collector/collect_road_weather.py`가 각각 `Collector/mqtt_client.py`를 사용합니다. 기상 연결의 `weather-v2/status` 알림은 수신 여부만 기록하고 관측 파일에서 제외합니다. |
 | 한 번 조회 | `Collector/api_client.py`에서 요청하고 `Pipeline/`의 각 명령이 응답을 해석합니다. |
 | 저장·보관 | `Storage/writer.py`가 원본을 한 줄씩 기록합니다. `Storage/archive.py`가 압축·검증·복구를 맡고 `Storage/sync.py`가 EC2 압축본과 교통 원본을 PC로 전송합니다. |
-| 점검 | PC에서는 `Validation/check_raw.py`가 교통·기상·공지 원본을 함께 검사합니다. 교통·기상 개별 검사도 같은 코드를 사용합니다. EC2 기상 수집기의 `--check`는 실시간 수집 폴더의 최근 15분을 읽습니다. |
+| 점검 | PC에서는 `Validation/check_raw.py`가 교통·기상·공지와 두 SQLite 복구본을 함께 검사합니다. 교통·기상 개별 검사도 같은 코드를 사용합니다. EC2 기상 수집기의 `--check`는 실시간 수집 폴더의 최근 15분을 읽습니다. |
 | 교통 공지 | `Collector/collect_traffic_messages.py`에서 공사·교통 공지를 함께 받고 `Storage/traffic_messages.py`에서 두 경로의 같은 버전을 한 번만 저장합니다. |
-| 운영 | `Infra/systemd/`에는 수집기 세 개와 마감 압축용 서비스·타이머의 설치 파일이 있습니다. EC2의 `Pipeline.archive_daily`와 PC의 `Pipeline.sync_archives`는 `Config/settings.py`의 `ARCHIVE_START`를 공유합니다. 공지 판정은 `Storage/message_archive.py`가 담당합니다. 두 작업 모두 원본을 보존합니다. |
+| 행사·공휴일 | `Collector/linked_events.py`가 공개 목록의 페이지를 읽고 `Pipeline/collect_calendar.py`가 범위와 갱신 순서를 정합니다. `Storage/calendar_history.py`가 판본과 최초 수신 시각을 기록합니다. |
+| FMI 예보 | `Collector/fmi_forecast.py`가 모델 목록과 지점별 값을 조회합니다. `Storage/forecast_history.py`가 저장과 원본 복구를 맡고 `Pipeline/collect_fmi_forecast.py`가 수집·검사를 실행합니다. |
+| 운영 | `Infra/systemd/`에는 상시 수집기 세 개와 행사·달력 갱신, FMI 예보 수집, 마감 압축용 서비스·타이머가 있습니다. EC2의 `Pipeline.archive_daily`와 PC의 `Pipeline.sync_archives`는 `Config/settings.py`의 `ARCHIVE_START`를 공유합니다. 공지 판정은 `Storage/message_archive.py`가 담당합니다. 두 작업 모두 원본을 보존합니다. |
+
+### EC2의 FMI 일기예보
+
+Kehä I 교통 관측소 10곳의 지도 좌표에서 [FMI HARMONIE 지상 예보](https://en.ilmatieteenlaitos.fi/open-data-manual-forecast-models)를 받습니다. 핀란드 기상청의 [CC BY 4.0 자료](https://en.ilmatieteenlaitos.fi/open-data-licence)입니다. 격자 모델을 지점 좌표로 조회한 값입니다. 별도로 수집한 핀란드 기상청의 과거 관측, 도로 기상 관측소 5곳의 노면 실측과 구분합니다.
+
+1. EC2의 `traffic-fmi-forecast.timer`가 매시 25분과 55분에 실행합니다. 30분은 새 예보를 확인하는 주기이고, 예보 대상 시각은 1시간 간격입니다. `Config/stations.json`은 현재 서버의 `~/traffic-tools/Config/stations.json`을 가리킵니다. 지도와 지점 번호가 일치하는지 검사합니다.
+2. FMI의 WFS 공간 정보 서비스에서 제공 중인 모델 실행 시각과 예보 범위를 확인합니다. [시계열 API](https://github.com/fmidev/smartmet-plugin-timeseries/blob/master/docs/Using-the-Timeseries-API.md)의 `origintime`에 각 실행 시각을 지정하고 28개 항목을 받습니다. 2026년 12월 17일 첫 수집 당시 00시와 03시 UTC 기준 두 판을 받았습니다. 과거 기간을 조회하는 것만으로 당시 발표본을 복원할 수는 없습니다.
+3. EC2의 `~/traffic/Data/history/fmi_forecast/forecast.sqlite3`에 압축한 원문과 요청 주소(`forecast_runs`), 지점·시각별 값(`forecast_values`)을 함께 저장합니다. 같은 모델 시각과 내용의 재수신은 건너뜁니다. 정정본은 보존합니다. PC 자동 백업에서 `Data/raw/fmi_forecast/forecast.sqlite3`로 복구합니다.
+4. 분석용 `forecasts` 뷰에서 `origin_at`은 모델 기준, `result_at`은 지점 예보 결과 생성, `received_at`은 해당 판본 최초 수신, `valid_at`은 예보 대상 시각입니다. 모두 UTC입니다. 결과 생성 시각을 확인할 수 없으면 비워 둡니다. 예측 기준 시각까지 받은 판본 중 결과 생성 시각이 기준 이후인 것은 제외하고, 모델 기준과 수신 시각이 최신인 순으로 고릅니다. 이후에 받은 정정본을 소급하지 않습니다.
+5. `readings`의 `Temperature`는 기온(°C), `Precipitation1h`는 시간 강수량(mm/h), `WindSpeedMS`는 풍속(m/s), `Visibility`는 시정(m)입니다. `PrecipitationAmount`는 누적값이므로 시간별로 합산하지 않습니다. 수신하지 못한 값은 `null`로 둡니다.
+
+PC의 PowerShell에서 `.\.venv\Scripts\python.exe -B -m Pipeline.collect_fmi_forecast --check-config`로 지점 설정만 확인할 수 있습니다. 아래는 EC2의 SSH 터미널에서 실행합니다.
+
+```bash
+cd ~/traffic
+systemctl list-timers traffic-fmi-forecast.timer --no-pager
+systemctl show traffic-fmi-forecast.service -p Result -p ExecMainStatus -p ActiveState
+journalctl -u traffic-fmi-forecast.service -n 12 --no-pager
+.venv/bin/python -B -m Pipeline.collect_fmi_forecast --check
+```
+
+타이머는 다음 예약을 기다리고, 수집 서비스는 `Result=success`, `ExecMainStatus=0`으로 종료됩니다. `--check`는 최근 두 판을 원문에서 다시 만들어 대조합니다. 모든 판본을 확인하려면 `--check --all`을 사용합니다. 수동으로 한 번 갱신할 때는 `sudo systemctl start traffic-fmi-forecast.service`를 사용합니다.
+
+#### 예측 시점에 어떤 예보를 알 수 있었나
+
+헬싱키 현지 2026년 12월 17일 10시의 예보를 조회하는 예입니다. 아래 SQL은 SQLite의 `forecasts` 뷰에서 관측소마다 한 행을 고릅니다. 첫 수신은 헬싱키 시각 09시 50분 56초였습니다. 판단 시각을 09시 45분으로 두면 0곳, 09시 51분으로 두면 10곳이 조회됐습니다. 같은 대상 시각의 예보 두 판을 평균 내지 않습니다.
+
+```sql
+-- 비교 시각은 모두 DB와 같은 UTC로 입력한다.
+WITH cutoff AS (
+    SELECT '2026-12-17T07:51:00+00:00' AS decision_at,
+           '2026-12-17T08:00:00+00:00' AS target_at
+), known AS (
+    SELECT forecasts.*,
+           ROW_NUMBER() OVER (
+               PARTITION BY station_id ORDER BY origin_at DESC, received_at DESC
+           ) AS newest
+    FROM forecasts CROSS JOIN cutoff
+    WHERE valid_at = target_at AND origin_at <= decision_at
+      AND (result_at IS NULL OR result_at <= decision_at)
+      AND received_at <= decision_at
+)
+SELECT station_id, origin_at, received_at, valid_at,
+       json_extract(readings, '$.Temperature') AS temperature_c
+FROM known WHERE newest = 1 ORDER BY station_id;
+```
+
+### EC2 헬싱키 행사와 핀란드 달력
+
+- [헬싱키시 Linked Events](https://api.hel.fi/linkedevents/v1/event/)에서 헬싱키 현지 2026년 12월 14일 0시 이후와 겹치는 일반 행사·강좌·자원봉사를 조회합니다. 종료일 상한은 없습니다. 장기 행사, 반복 일정의 대표 항목과 개별 회차, 취소가 포함될 수 있습니다. 공개 일정만으로 개최·참석 인원을 확정할 수 없습니다. [데이터 이용 조건](https://api.hel.fi/linkedevents/v1/)은 기본 CC BY 4.0이며 별도 제한이 붙은 사진은 사용하지 않습니다.
+- `holidays`로 핀란드 현지 날짜를 다음 해 말까지 계산합니다. [헬싱키대 달력 안내](https://almanakka.helsinki.fi/en/flag-days-and-holidays)에 따라 성탄 전날과 한여름 축제 전날은 `special_eve`로 구분합니다.
+- EC2의 `~/traffic/Data/history/helsinki_calendar/calendar.sqlite3`에서 `history`는 자료 종류·ID·내용 비교값별 최초 수신본, `latest`는 ID별 마지막으로 저장한 판본, `progress`는 끝까지 성공한 조회의 시작 시각입니다. 수신 시각은 UTC입니다. 처음 수집하기 전에 있었던 모든 변경을 복원할 수는 없습니다. 예측에는 기준 시각까지 공개되고 실제 수신한 판본만 사용합니다.
+- `traffic-calendar.timer`가 한국 시각 03:45, 09:45, 15:45, 21:45에 `traffic-calendar.service`를 실행합니다. 마지막 성공 기준보다 한 시간 앞에서 변경분을 다시 읽고, 장소는 매번 전체 조회합니다. 첫 실행과 마지막 전체 조회 후 7일이 지난 실행은 행사 전체도 조회합니다. 같은 내용은 다시 저장하지 않습니다. PC 자동 백업에서 `Data/raw/helsinki_calendar/calendar.sqlite3`로 복구합니다.
+- 조회 중 공개 목록이 줄면 항목이 앞 페이지로 이동할 수 있습니다. 해당 경계를 다시 읽고 전체 조회에서 고유 ID가 예상보다 적으면 성공 기준 시각을 갱신하지 않습니다. 반복 행사의 하위 회차 순서만 달라진 경우에는 같은 판본으로 봅니다. 원천 수정 시각이 바뀐 판본은 이력에 남기므로 행사 수는 `latest`를 기준으로 셉니다.
+- 현재 장소 목록에서 찾지 못한 참조는 행사 상세의 `include=location`으로 보완합니다. `deleted`나 `replaced_by`가 붙은 곳은 과거 참조입니다. 현재 진입로를 판단하기 전에 실제 위치를 다시 확인하세요. `--check`에 표시되는 미연결 수는 장소 ID와 연결할 수 없는 행사 수입니다.
+
+EC2에 SSH로 접속한 뒤 아래 명령으로 확인합니다. 타이머는 `enabled`와 `active (waiting)`, 작업 종료 후 서비스는 `Result=success`, `ExecMainStatus=0`, `inactive`가 정상입니다. `--check`는 데이터베이스의 기본 무결성·저장 건수와 마지막 완료 기준을 읽습니다.
+
+```bash
+cd ~/traffic
+systemctl is-enabled traffic-calendar.timer
+systemctl list-timers traffic-calendar.timer --no-pager
+systemctl show traffic-calendar.service -p ActiveState -p Result -p ExecMainStatus
+journalctl -u traffic-calendar.service -n 15 --no-pager
+.venv/bin/python -B -m Pipeline.collect_calendar --check
+```
+
+예약 시간을 기다리지 않고 한 번 갱신할 때는 EC2에서 `sudo systemctl start --no-block traffic-calendar.service`를 사용합니다. 요청 직후에는 수집 중일 수 있으므로 위 로그의 `수집 완료`와 종료 상태를 확인합니다. 동일 서비스가 이미 실행 중이면 두 번째 프로세스가 생기지 않습니다.
 
 ### EC2 사고·돌발상황·도로 공사
 
@@ -131,6 +235,30 @@ sudo systemctl enable --now traffic-messages.service
 1. **EC2에서 한국 시각 오전 9시 15분**에 `traffic-archive.timer`가 전날까지 마감된 UTC 자료를 처리합니다. `Data/archive_state`에 기록한 파일 상태가 같으면 건너뜁니다. 실패한 날은 다음 실행에서 다시 확인합니다.
 2. **이 PC에서 로그인할 때와 오전 9시 30분**에 Windows 작업 `Traffic-Archive-Sync`가 실행됩니다. 9시 30분부터 전날 자료가 대상에 포함됩니다. 교통·기상은 UTC 2026-12-16, 공지는 UTC 2026-12-17부터 관리합니다. 저장소를 복제한 다른 PC에는 작업과 SSH 접속 설정이 자동으로 등록되지 않습니다.
 3. PC는 `Data/archive`에 없는 묶음만 내려받습니다. 압축본이 있고 원본 날짜 폴더가 없으면 `Data/raw`에 다시 풉니다. 기존 원본 폴더에서 파일이 일부 빠졌거나 크기가 다르면 원본을 보존하고 오류를 기록합니다. 같은 크기의 내용 변경까지 대조할 때는 `Validation.check_raw`를 사용합니다.
+
+#### 행사·공휴일과 FMI 예보의 SQLite 백업
+
+같은 EC2 마감 타이머와 Windows 작업을 사용합니다. EC2 수집기의 운영 DB는 `~/traffic/Data/history`, 마감 명령은 `~/traffic-tools`에 있습니다. 두 자료의 파일명은 `Config/settings.py`의 `DATABASE_FILES`에서 관리합니다.
+
+1. `Storage/sqlite_archive.py`가 [SQLite 온라인 백업](https://www.sqlite.org/backup.html)으로 일관된 임시 사본을 만듭니다. 최초 1회는 전체를 `Data/archive/<자료 종류>/initial/`에 압축합니다. 최초 사본은 UTC 당일의 마감 완료를 뜻하지 않습니다.
+2. 다음 마감부터 `YYYY-MM-DD/`에는 UTC 마감일까지 새로 들어온 행만 넣습니다. 행사는 `sequence` 이후 이력과 조회 진행 상태, 예보는 `run_id` 이후 판본과 연결된 지점 값을 함께 보관합니다. 기준은 EC2 수신일입니다. 일정 날짜나 예보 대상 시각이 미래여도 이미 수신했으면 포함됩니다.
+3. 각 폴더의 `raw.tar.gz`와 `manifest.json`은 한 쌍입니다. 압축을 다시 풀어 파일 크기·SHA-256·행 내용을 검사합니다. 4판 검증 목록에는 이전 목록의 해시와 복구 후 기대하는 누적 행 수·내용 비교값을 기록합니다. 추가 행이 없는 날도 확인한 내용을 남깁니다. 수집기 자체의 정상 동작은 별도로 확인합니다.
+4. `Storage/sqlite_sync.py`는 PC에 없는 묶음만 받아 날짜순으로 반영합니다. DB가 있으면 일치하는 마지막 지점부터 이어 갑니다. 한 날짜의 변경을 모두 검증해야 확정합니다. 실패하면 해당 날짜를 반영하기 전으로 되돌립니다. 과거 행이나 스키마가 바뀌면 임의로 덮어쓰지 않습니다.
+
+**보존 주의** · 최초 사본과 이후 모든 날짜가 필요합니다. 추가분 하나만으로는 전체 DB를 복원할 수 없습니다. 복구한 `Data/raw`는 읽기 전용으로 사용하고 분석 결과는 다른 곳에 저장하세요. 자동 삭제는 없습니다.
+
+PC에서 다음 명령은 데이터를 변경하지 않고 묶음 연결과 복구본의 전체 행을 대조합니다.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m Validation.check_raw --source helsinki_calendar
+.\.venv\Scripts\python.exe -B -m Validation.check_raw --source fmi_forecast
+```
+
+PC의 압축본만으로 두 DB를 복구할 때는 아래 명령을 실행합니다. 이미 일치하면 파일을 다시 만들지 않습니다. 압축본 누락 시 일반 동기화 명령 `python -B -m Pipeline.sync_archives`로 서버의 사본부터 받습니다. 기존 DB가 검증 목록과 다르면 원본을 보존하고 오류 원인을 확인하세요.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m Pipeline.sync_archives --offline-databases
+```
 
 #### 사고·돌발상황·공사의 수신일별 백업
 
@@ -243,3 +371,12 @@ docker compose --profile airflow ps
 pgAdmin의 `traffic-local`에서 `traffic` 데이터베이스를 열 수 있습니다. Airflow는 `http://127.0.0.1:8080`에서 열립니다.
 
 언리얼 개발은 `Unreal/TrafficTwin/TrafficTwin.uproject`를 엽니다. 에디터와 게임은 엔진에 포함된 빈 맵에서 시작합니다.
+
+## 공개 범위와 출처
+
+이 저장소는 코드와 실행 설정을 공유합니다. 관측 원본, 압축 백업, DB 파일, 접속 키와 비밀번호는 각 환경에서 따로 관리합니다. 실측 자료와 예측 결과는 출처와 시각을 구분합니다.
+
+- 교통·도로 기상·공지 및 지점 정보는 [Fintraffic / digitraffic.fi](https://www.digitraffic.fi/en/terms-of-service/), 기상 관측·예보와 항목 번호는 [Finnish Meteorological Institute](https://en.ilmatieteenlaitos.fi/open-data-licence), 행사·장소 정보는 [City of Helsinki / Linked Events](https://api.hel.fi/linkedevents/v1/)에서 제공합니다. 대상 지점을 골랐고, 기상 항목에 한국어 이름을 붙였습니다. 자료를 분석할 때는 시간대 변환, 중복 정리와 집계를 적용합니다.
+- 해당 공개 데이터의 기본 이용 조건은 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)입니다. 자료를 다시 제공할 때 출처, 원본과 이용 조건 링크, 가공 내역을 함께 표시하세요. 별도 제한이 있는 행사 사진은 배포하지 않습니다.
+- 코드와 데이터의 이용 조건은 서로 다릅니다. Unreal Engine 5.8의 프로젝트 템플릿은 Epic Games의 고지와 [해당 엔진 이용약관](https://www.unrealengine.com/eula/unreal)을 따릅니다. 엔진 본체와 외부 에셋은 포함하지 않습니다. 새로운 에셋을 올리기 전에 원본 재배포 권한을 확인하세요.
+- Windows 개발용 설정에서 Unreal Android 파일 서버를 꺼 두었습니다. Android 개발 시에는 이전에 사용한 토큰을 재사용하지 말고, 빌드용 설정과 키를 Git 밖에서 관리하세요.
