@@ -31,6 +31,15 @@ ROAD_WEATHER = SensorSource(
 )
 SOURCES = {source.name: source for source in (RING1, ROAD_WEATHER)}
 
+# 교통 공지는 사건 단위다. 관측소 목록을 요구하는 SOURCES와 분리한다.
+MESSAGE_TYPES = {
+    "TRAFFIC_ANNOUNCEMENT": "traffic-announcements",
+    "ROAD_WORK": "roadworks",
+}
+MESSAGE_AREA = {"xMin": 24.6, "xMax": 25.3, "yMin": 60.1, "yMax": 60.36}
+MESSAGE_ROADS = {"101"}  # Kehä I의 도로 주소를 MQTT 위치 판정에도 사용한다.
+MESSAGE_TOPIC = "traffic-message-v3/simple"
+
 
 def load_stations(source, path=None):
     """교통은 번호, 기상은 번호와 명칭을 읽어 MQTT에서 사용할 문자열 키로 통일한다."""

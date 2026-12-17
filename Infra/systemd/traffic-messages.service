@@ -1,0 +1,19 @@
+[Unit]
+Description=Traffic Twin traffic messages collector
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# 공지 수집기만 독립적으로 시작하고 센서 수집기나 압축 작업에는 의존하지 않는다.
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/traffic
+ExecStart=/home/ubuntu/traffic/.venv/bin/python -B -u -m Collector.collect_traffic_messages --live --since 2026-12-14
+Restart=always
+RestartSec=30s
+RestartPreventExitStatus=75
+UMask=0027
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
