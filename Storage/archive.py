@@ -19,6 +19,8 @@ from Config.settings import SOURCES, station_ids
 LEGACY_COUNTS = {"ring1": 10, "road_weather": 5}
 ARCHIVE = "raw.tar.gz"
 MANIFEST = "manifest.json"
+# PC에서 가공 전 원본을 읽고 쓰는 프로그램은 이 폴더 이름을 공유한다.
+RAW_FOLDER = "raw"
 ERRORS = (OSError, ValueError, TypeError, KeyError, EOFError, tarfile.TarError, zlib.error)
 
 
@@ -34,9 +36,9 @@ def file_state(path):
     return info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino
 
 
-def snapshot(folder, source, day, names):
-    prefix = SOURCES[source].prefix
-    actual = {path.name for path in folder.glob(f"{prefix}_*_{day}.jsonl")}
+def snapshot(folder, names, *, pattern="*.jsonl"):
+    # PC의 날짜 폴더에는 해당 묶음만 있어야 한다. EC2에서는 여러 날짜 중 하루를 고른다.
+    actual = {path.name for path in folder.glob(pattern)}
     if actual != names:
         raise ValueError(f"누락 {sorted(names - actual)} | 예상 밖 {sorted(actual - names)}")
     return {name: file_state(folder / name) for name in sorted(names)}
@@ -87,7 +89,7 @@ def staging_directory(target, needed):
         staging.rename(target)
 
 
-def read_manifest(bundle):
+def read_manifest(bundle, *, expected=None):
     # 검증과 복구는 EC2 연결, 관측소 지도, 원래 JSONL 파일에 의존하지 않는다.
     if bundle.is_symlink() or {item.name for item in bundle.iterdir()} != {MANIFEST, ARCHIVE}:
         raise ValueError(f"압축본과 검증 목록 한 쌍을 확인하세요. {bundle}")
@@ -98,6 +100,9 @@ def read_manifest(bundle):
         raise ValueError("검증 목록은 JSON 객체여야 합니다.")
     source = SOURCES[manifest["source"]]
     day = date.fromisoformat(manifest["date"])
+    # 복구·동기화·품질 검사에서 다른 날짜나 종류의 정상 묶음을 잘못 쓰지 않게 한다.
+    if expected is not None and (source.name, day) != expected:
+        raise ValueError(f"백업 종류 또는 날짜 불일치 | {bundle}")
     files = manifest["files"]
     version = manifest["version"]
     if type(version) is not int or not isinstance(files, dict) or not files:
@@ -151,8 +156,8 @@ def verify_contents(path, files, destination=None):
                         if measure(stream, output=output) != files[name]:
                             raise ValueError(f"파일 검증 실패 | {name}")
                     if staging:
-                        with (staging / name).open("rb") as restored:
-                            if measure(restored) != files[name]:
+                        with (staging / name).open("rb") as extracted_file:
+                            if measure(extracted_file) != files[name]:
                                 raise ValueError(f"저장 후 검증 실패 | {name}")
                     seen.add(name)
             # gzip 끝의 손상까지 확인한다.
@@ -162,8 +167,8 @@ def verify_contents(path, files, destination=None):
             raise ValueError(f"압축 항목 누락 | {sorted(set(files) - seen)}")
 
 
-def verify_archive(bundle, destination=None):
-    manifest = read_manifest(bundle)
+def verify_archive(bundle, destination=None, *, expected=None):
+    manifest = read_manifest(bundle, expected=expected)
     verify_contents(bundle / ARCHIVE, manifest["files"], destination)
     return manifest
 
@@ -177,23 +182,30 @@ def measure_sources(folder, source, day, names):
     return files
 
 
-def create_archive(data_dir, source, day):
+def raw_directory(data_dir, source, day):
+    """PC 직접 다운로드와 품질 검사가 공유하는 UTC 날짜별 원본 경로."""
+    return data_dir / RAW_FOLDER / source / day.isoformat()
+
+
+def create_archive(data_dir, source, day, *, raw_folder=None):
     if day >= datetime.now(timezone.utc).date():
         raise ValueError("UTC 기준 오늘과 미래 날짜는 처리하지 않습니다.")
-    folder = data_dir / "mqtt" / source
+    # EC2는 수집 폴더를 읽고, PC에서 직접 받은 파일은 원본 폴더에서 바로 압축한다.
+    folder = data_dir / "mqtt" / source if raw_folder is None else raw_folder
     bundle = data_dir / "archive" / source / day.isoformat()
     # 재실행은 당시 파일 집합을 기준으로 원본까지 다시 비교한다.
-    existing = verify_archive(bundle) if os.path.lexists(bundle) else None
+    existing = verify_archive(bundle, expected=(source, day)) if os.path.lexists(bundle) else None
     names = set(existing["files"]) if existing else expected_names(data_dir, source, day)
-    before = snapshot(folder, source, day, names)
+    pattern = f"{SOURCES[source].prefix}_*_{day}.jsonl" if raw_folder is None else "*.jsonl"
+    before = snapshot(folder, names, pattern=pattern)
     files = measure_sources(folder, source, day, before)
 
     def check_sources():
-        if snapshot(folder, source, day, names) != before:
+        if snapshot(folder, names, pattern=pattern) != before:
             raise ValueError("작업 중 원본이 변경되어 중단합니다.")
 
     if existing:
-        if (existing["source"], existing["date"], existing["files"]) != (source, str(day), files):
+        if existing["files"] != files:
             raise ValueError(f"기존 압축본과 원본 불일치 | {bundle}")
         check_sources()
         return "재사용", existing

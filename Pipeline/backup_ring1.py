@@ -1,23 +1,20 @@
-"""기존 교통 원본 다운로드 및 단일 압축 파일 명령. 공통 압축·검사 규칙을 사용한다."""
+"""EC2 교통 원본을 직접 받아도 PC의 표준 복구·백업 경로를 사용한다."""
 import argparse
 import logging
-import os
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 # 기존 파일 실행 명령과 프로젝트 루트의 python -m 명령을 모두 지원한다.
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from Config.settings import DATA, RING1
-from Storage.archive import ERRORS, expected_names, measure_sources, verify_contents, write_tar
-from Storage.sync import download_missing, publish_file, server_hashes
-
-BACKUP_DIR = DATA / "mqtt"
-RAW_DIR = BACKUP_DIR / RING1.name
+from Storage.archive import (
+    ARCHIVE, ERRORS, create_archive, expected_names, raw_directory, read_manifest, snapshot, verify_contents,
+)
+from Storage.sync import download_missing, server_hashes
 
 
 def read_arguments():
@@ -53,38 +50,35 @@ def read_arguments():
     return options
 
 
-def backup(day, check_only):
-    names = expected_names(BACKUP_DIR.parent, RING1.name, day)
+def backup(day, check_only, *, data_dir=DATA):
+    # 직접 내려받아도 압축본을 복구했을 때와 같은 날짜 폴더를 사용한다.
+    folder = raw_directory(data_dir, RING1.name, day)
+    bundle = data_dir / "archive" / RING1.name / str(day)
+    existing = read_manifest(bundle, expected=(RING1.name, day)) if bundle.exists() else None
+    if existing:
+        names = set(existing["files"])
+    elif check_only:
+        raise ValueError(f"압축본이 없습니다. {bundle}")
+    else:
+        names = expected_names(data_dir, RING1.name, day)
+
     hashes = server_hashes(day, names)
     logging.info("UTC %s | EC2 관측소 %d곳 확인", day, len(names))
-    download_missing(day, hashes, check_only, RAW_DIR)
-
-    # 기존 단일 압축본도 새 백업과 같은 원본 날짜·관측소·파일 검사를 거친다.
-    files = measure_sources(RAW_DIR, RING1.name, day, sorted(names))
-    if any(files[name]["sha256"] != hashes[name] for name in files):
-        raise ValueError("검증 중 원본이 변경되었습니다.")
-    destination = BACKUP_DIR / f"ring1_{day}.tar.gz"
-    if os.path.lexists(destination):
-        if destination.is_symlink() or not destination.is_file():
-            raise ValueError(f"일반 압축 파일을 확인하세요. {destination}")
-        logging.info("기존 압축본 검사 | %s", destination.name)
-        verify_contents(destination, files)
-    elif check_only:
-        raise ValueError(f"압축본이 없습니다. {destination.name}")
+    if existing:
+        if any(existing["files"][name]["sha256"] != hashes[name] for name in names):
+            raise ValueError("EC2 원본과 기존 압축본이 다릅니다. 기존 파일을 보존합니다.")
+        # 한 번 풀면서 검사와 복구를 함께 한다. --check에서는 파일을 쓰지 않는다.
+        destination = folder if not check_only and not folder.exists() else None
+        verify_contents(bundle / ARCHIVE, existing["files"], destination)
+    download_missing(day, hashes, check_only, folder)
+    if existing:
+        snapshot(folder, names)
     else:
-        with TemporaryDirectory(dir=BACKUP_DIR, prefix=".archive-") as temporary:
-            candidate = Path(temporary) / destination.name
-            write_tar(candidate, RAW_DIR, names)
-            verify_contents(candidate, files)
-            publish_file(candidate, destination)
-        logging.info("새 압축본 저장 | %s", destination.name)
-    for name, details in files.items():
-        logging.info("복구 일치 | %s | %s줄", name, f"{details['lines']:,}")
-    rows = sum(details["lines"] for details in files.values())
-    size = sum(details["bytes"] for details in files.values())
-    saved_percent = (1 - destination.stat().st_size / size) * 100
-    logging.info("검증 완료 | UTC %s | %d개 | %s줄 | %.2f%% 감소",
-                 day, len(names), f"{rows:,}", saved_percent)
+        _, existing = create_archive(data_dir, RING1.name, day, raw_folder=folder)
+        if any(existing["files"][name]["sha256"] != hashes[name] for name in names):
+            raise ValueError("검증 중 원본이 변경되었습니다.")
+    rows = sum(details["lines"] for details in existing["files"].values())
+    logging.info("검증 완료 | UTC %s | %d개 | %s줄 | %s", day, len(names), f"{rows:,}", folder)
 
 
 def main():
@@ -92,8 +86,9 @@ def main():
     handlers = [logging.StreamHandler()]
     # --check는 PC의 원본·압축본·로그를 그대로 둔다.
     if not options.check:
-        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        handlers.append(logging.FileHandler(BACKUP_DIR / "backup_ring1.log", encoding="utf-8"))
+        log_dir = DATA / "archive"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(log_dir / "backup_ring1.log", encoding="utf-8"))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
     try:
         backup(options.date, options.check)

@@ -4,7 +4,7 @@
   python -m Pipeline.archive_data create ring1 --date 2026-12-15
   python -m Pipeline.archive_data create road_weather --since 2026-12-16
   python -m Pipeline.archive_data verify Data/archive/ring1/2026-12-15
-  python -m Pipeline.archive_data restore Data/archive/ring1/2026-12-15 Data/restored/ring1/2026-12-15
+  python -m Pipeline.archive_data restore Data/archive/ring1/2026-12-15 Data/raw/ring1/2026-12-15
 
 create는 실행한 컴퓨터의 Data/mqtt에서 읽는다. verify와 restore에는
 같은 날짜의 raw.tar.gz와 manifest.json 두 파일이 있는 폴더를 지정한다.
