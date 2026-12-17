@@ -1,4 +1,4 @@
-"""기존 PC 백업에 필요한 SSH 원본 대조 및 누락 파일 전송. 읽기 전용으로 서버에 접근한다."""
+"""EC2에서 PC로 날짜별 압축본 또는 교통 원본을 읽기 전용으로 전송한다."""
 import hashlib
 import logging
 import os
@@ -7,13 +7,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from Config.settings import RING1
-from Storage.archive import archive_digest, file_state
+from Storage.archive import ARCHIVE, MANIFEST, archive_digest, file_state
 
 # SSH 설정에 등록한 EC2 서버 별명
 SERVER = "traffic-collector"
 
-# EC2에서 실제 교통 데이터가 저장되는 폴더
-REMOTE_DIR = f"/home/ubuntu/traffic/Data/mqtt/{RING1.name}"
+REMOTE_DATA = "/home/ubuntu/traffic/Data"
+REMOTE_DIR = f"{REMOTE_DATA}/mqtt/{RING1.name}"
+REMOTE_ARCHIVE = f"{REMOTE_DATA}/archive"
 
 # 이미 확인한 서버와 키로만 접속한다.
 SSH_OPTIONS = [
@@ -22,6 +23,39 @@ SSH_OPTIONS = [
     "-o", "UpdateHostKeys=no",
     "-o", "ConnectTimeout=10"
 ]
+
+
+def run_remote(arguments, folder=None, *, timeout=600):
+    # 수동 백업과 예약 작업 모두 대화창 없이 실행하고 서버 오류를 로그에 남긴다.
+    try:
+        return subprocess.run(
+            arguments, cwd=folder, check=True, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.CalledProcessError as error:
+        raise OSError((error.stderr or "").strip() or f"{arguments[0]} 실패") from error
+
+
+def archive_inventory():
+    # 실제 압축본을 받기 전에 크기와 검증 목록의 SHA-256만 한 번에 조회한다.
+    command = (
+        f"cd {REMOTE_ARCHIVE} && "
+        rf"find . -type f -name {ARCHIVE} -printf '%s %p\n' && "
+        f"find . -type f -name {MANIFEST} -exec sha256sum -- {{}} +"
+    )
+    result = run_remote(["ssh", *SSH_OPTIONS, SERVER, command])
+    index = {}
+    for line in result.stdout.splitlines():
+        value, path = line.split(maxsplit=1)
+        index[path] = value
+    return index
+
+
+def download_bundle(source, day, folder):
+    # 압축본과 검증 목록은 한 쌍으로 임시 폴더에 받는다.
+    remote = f"{SERVER}:{REMOTE_ARCHIVE}/{source}/{day}"
+    run_remote(["scp", *SSH_OPTIONS, f"{remote}/{MANIFEST}", f"{remote}/{ARCHIVE}", "."], folder)
 
 
 def publish_file(candidate, destination):
@@ -36,10 +70,7 @@ def server_hashes(day, expected):
     # 서버 안에서 해시를 계산하면 원본을 전송하기 전에 목록을 확인할 수 있다.
     command = f"cd {REMOTE_DIR} && sha256sum -- {RING1.prefix}_*_{day}.jsonl"
     # *SSH_OPTIONS는 옵션 목록을 각각의 인자로 펼친다. 명령이 실패하면 여기서 중단한다.
-    result = subprocess.run(
-        ["ssh", *SSH_OPTIONS, SERVER, command],
-        check=True, stdout=subprocess.PIPE, text=True, timeout=120,
-    )
+    result = run_remote(["ssh", *SSH_OPTIONS, SERVER, command], timeout=120)
     # 예를 들어 hashes["tms_20036_2026-12-14.jsonl"]로 원본 비교값을 찾을 수 있다.
     hashes = {}
     for line in result.stdout.splitlines():
@@ -91,7 +122,7 @@ def download_missing(day, hashes, check_only, directory):
     with TemporaryDirectory(dir=directory, prefix=".download-") as folder:
         staging = Path(folder)
         # cwd로 정한 임시 폴더가 복사 명령의 도착지인 현재 폴더(.)가 된다.
-        subprocess.run(["scp", *SSH_OPTIONS, *sources, "."], cwd=staging, check=True, timeout=600)
+        run_remote(["scp", *SSH_OPTIONS, *sources, "."], staging)
         if {path.name for path in staging.iterdir()} != set(missing):
             raise ValueError("전송된 파일 목록과 요청한 목록이 다릅니다.")
         for name in missing:
