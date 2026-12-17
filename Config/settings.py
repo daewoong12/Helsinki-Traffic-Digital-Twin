@@ -40,6 +40,18 @@ MESSAGE_AREA = {"xMin": 24.6, "xMax": 25.3, "yMin": 60.1, "yMax": 60.36}
 MESSAGE_ROADS = {"101"}  # Kehä I의 도로 주소를 MQTT 위치 판정에도 사용한다.
 MESSAGE_TOPIC = "traffic-message-v3/simple"
 
+# 공지의 과거 발생일과 EC2에서 처음 받은 날짜가 다르다. 마감은 UTC 수신일 기준이다.
+MESSAGE_SOURCE = "traffic_messages"
+ARCHIVE_START = {
+    **{name: date(2026, 12, 16) for name in SOURCES},
+    MESSAGE_SOURCE: date(2026, 12, 17),
+}
+
+
+def archive_sources(day):
+    """서버 마감과 PC 동기화가 같은 날짜에 같은 묶음을 기대하도록 한다."""
+    return [name for name, first_day in ARCHIVE_START.items() if day >= first_day]
+
 
 def load_stations(source, path=None):
     """교통은 번호, 기상은 번호와 명칭을 읽어 MQTT에서 사용할 문자열 키로 통일한다."""

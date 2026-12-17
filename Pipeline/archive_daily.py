@@ -3,21 +3,26 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from Config.settings import SOURCES
+from Config.settings import MESSAGE_SOURCE, SOURCES, archive_sources
 from Pipeline.archive_data import report
 from Storage.archive import ERRORS, create_archive, file_state
+from Storage.message_archive import message_paths
 
 def signature(data_dir, source, day):
     # 원본과 압축본의 이름, 크기, 수정 시각 등을 비교합니다.
     raw = data_dir / "mqtt" / source
     bundle = data_dir / "archive" / source / str(day)
 
-    pattern = f"{SOURCES[source].prefix}_*_{day}.jsonl"
-
-    paths = list(raw.glob(pattern)) + list(bundle.iterdir())
+    if source == MESSAGE_SOURCE:
+        # API와 MQTT에 같은 이름의 원본이 있어도 두 경로의 변경을 각각 검출한다.
+        paths = message_paths(data_dir, day)
+    else:
+        pattern = f"{SOURCES[source].prefix}_*_{day}.jsonl"
+        paths = {path.name: path for path in raw.glob(pattern)}
+    paths.update({path.name: path for path in bundle.iterdir()})
 
     return json.dumps(
-        {path.name: file_state(path) for path in paths},
+        {name: file_state(path) for name, path in paths.items()},
         sort_keys=True
     )
 
@@ -88,8 +93,8 @@ def main():
 
     while day < today:
 
-        # 설정에 등록된 교통과 기상 데이터를 모두 처리합니다.
-        for source in SOURCES:
+        # 새 수집원을 시작하기 전 날짜에 빈 백업을 만들지 않는다.
+        for source in archive_sources(day):
 
             try:
                 if archive_day(args.data_dir, source, day):
