@@ -1,0 +1,12 @@
+[Unit]
+Description=Traffic Twin calendar collection every six hours
+
+[Timer]
+# UTC 기준, 기존 매일 마감 압축 뒤에 실행한다.
+OnCalendar=*-*-* 00,06,12,18:45:00 UTC
+Persistent=true
+AccuracySec=1min
+Unit=traffic-calendar.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Traffic Twin Helsinki calendar collection
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# 한 번에 한 배치만 실행하고 완료하면 종료한다.
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/traffic
+ExecStart=/home/ubuntu/traffic/.venv/bin/python -B -u -m Pipeline.collect_calendar
+TimeoutStartSec=2h
+Nice=10
+UMask=0027
+NoNewPrivileges=true
