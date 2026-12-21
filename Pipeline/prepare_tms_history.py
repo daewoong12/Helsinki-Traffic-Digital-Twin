@@ -34,7 +34,7 @@ def daily_grid(day):
     return pd.concat([grid.assign(direction=direction) for direction in (1, 2)], ignore_index=True)
 
 
-def summarize(content, grid):
+def summarize(content, grid, *, include_lanes=False):
     # 한 번에 한 관측소의 하루만 메모리로 읽는다. 기록 한 줄은 차량 한 번의 검지다.
     types = {name: "int64" for name in COLUMNS}
     types["length_m"] = "float64"
@@ -72,6 +72,16 @@ def summarize(content, grid):
         ["ambiguous_time", "no_record", "excluded_only"], default="ok")
     if int(result["valid_vehicle_count"].sum()) != int(usable.sum()):
         raise ValueError("원본 유효 건수와 5분별 합계가 일치하지 않습니다.")
+    if include_lanes:
+        # 공백 검증에서만 같은 필터를 통과한 차량을 차로별로 세고 기존 분석표 형식은 유지한다.
+        lane_counts = {}
+        by_lane = records.loc[usable].groupby([bucket[usable], "direction", "lane"]).size()
+        for (minute, direction, lane), count in by_lane.items():
+            lane_counts.setdefault((minute, direction), {})[int(lane)] = int(count)
+        result["lane_counts"] = [
+            lane_counts.get((minute, direction), {})
+            for minute, direction in zip(result["minute_of_day"], result["direction"])
+        ]
     quality = dict(raw_rows=len(records), flagged_rows=int(flagged.sum()),
                    invalid_rows=int((~flagged & ~(valid_point & in_range)).sum()),
                    ambiguous_rows=int((eligible & ambiguous).sum()), used_rows=int(usable.sum()),
@@ -79,7 +89,7 @@ def summarize(content, grid):
     return result, quality
 
 
-def prepare_day(station, day, grid, history=HISTORY):
+def prepare_day(station, day, grid, history=HISTORY, *, include_lanes=False):
     folder = history / str(day) / str(station.station_id)
     summary = dict(local_day=str(day), station_id=station.station_id, tms_number=station.tms_number,
                    file_status="ok", expected_windows=len(grid), usable_windows=0)
@@ -93,7 +103,7 @@ def prepare_day(station, day, grid, history=HISTORY):
                             status="missing_file")
     else:
         content = read_csv_bytes(folder, station, day)
-        table, quality = summarize(content, grid)
+        table, quality = summarize(content, grid, include_lanes=include_lanes)
         summary.update(quality, usable_windows=int(table["status"].eq("ok").sum()))
     table.insert(0, "station_id", station.station_id)
     table = table.drop(columns=["minute_of_day", "ambiguous"])

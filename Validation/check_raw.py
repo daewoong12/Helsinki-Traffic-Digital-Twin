@@ -96,7 +96,7 @@ def display_time(seconds):
     return datetime.fromtimestamp(seconds, korea_time).strftime("%m-%d %H:%M:%S")
 
 
-def read_station(source, station_id, files, check_time):
+def read_station(source, station_id, files, check_time, *, skip_retained=False):
     """관측소 한 곳의 파일을 읽습니다. 센서 번호가 같아도 다른 관측소와 섞이지 않습니다."""
     start_time = check_time - timedelta(hours=24)
     records_by_sensor = defaultdict(list)
@@ -137,6 +137,10 @@ def read_station(source, station_id, files, check_time):
                     value = data["value"]
                     if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
                         raise ValueError("측정값 형식을 확인하세요.")
+                    # 재접속 때 브로커가 보내는 보관본은 새 갱신으로 계산하지 않는다.
+                    if skip_retained and record.get("retained"):
+                        counts["retained"] += 1
+                        continue
                 except (KeyError, TypeError, ValueError, OverflowError, OSError) as error:
                     counts["invalid"] += 1
                     if counts["invalid"] <= 3:
