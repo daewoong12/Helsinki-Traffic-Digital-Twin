@@ -47,10 +47,12 @@ ARCHIVE_START = {
     MESSAGE_SOURCE: date(2026, 12, 17),
 }
 
-# SQLite는 한 파일에 계속 쌓인다. 관측소별 JSONL 마감과 별도로 최초 사본과 이후 추가분을 관리한다.
+# 행사·예보는 추가 이력만, 상태가 바뀌는 기상 보완 DB는 날짜별 전체 사본을 보관한다.
+GAP_SOURCE = "road_weather_gaps"
 DATABASE_FILES = {
     "helsinki_calendar": "calendar.sqlite3",
     "fmi_forecast": "forecast.sqlite3",
+    GAP_SOURCE: "gaps.sqlite3",
 }
 
 

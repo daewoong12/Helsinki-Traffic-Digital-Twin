@@ -67,7 +67,7 @@ def sync_one(index, source, day, message_keys=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline-databases", action="store_true",
-                        help="EC2 연결 없이 PC 압축본에서 두 SQLite 데이터베이스만 검사·복구")
+                        help="EC2 연결 없이 PC 압축본에서 SQLite 데이터베이스만 검사·복구")
     options = parser.parse_args()
     log_dir = DATA / "archive"
     log_dir.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,4 @@
-"""EC2 SQLite 최초 사본과 UTC 수신일별 추가분을 검증한 뒤 날짜별로 확정한다."""
+"""EC2에서 추가 이력과 날짜별 전체 사본을 구분하고, 복구 검증 후 확정한다."""
 import gzip
 import hashlib
 import json
@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from Config.settings import DATABASE_FILES
+from Config.settings import DATABASE_FILES, GAP_SOURCE, ROAD_WEATHER
 from Storage.archive import ARCHIVE, MANIFEST, archive_digest, file_state, staging_directory, write_tar
 
 INITIAL = "initial"
@@ -55,6 +55,11 @@ def row_digest(rows):
 
 
 def table_state(database, source, *, after=0, through=None):
+    if source == GAP_SOURCE:
+        # 행 수가 같더라도 늦은 MQTT 수신으로 status가 바뀌면 비교값이 달라진다.
+        rows = database.execute("SELECT * FROM gaps ORDER BY station, sensor, measured")
+        return {"gaps": row_digest(rows)}
+
     result = {}
     for table, ordering in TABLES[source].items():
         key = ordering.split(",")[0]
@@ -97,7 +102,7 @@ def schema_digest(database):
 def database_state(database, source):
     check_integrity(database)
     return {
-        "last_id": high_key(database, source),
+        "last_id": 0 if source == GAP_SOURCE else high_key(database, source),
         "schema": schema_digest(database),
         "tables": table_state(database, source),
         "progress": progress_state(database, source),
@@ -119,7 +124,12 @@ def read_bundle(bundle, source, period, previous=None, *, standalone=False):
         raise ValueError(f"SQLite 백업 크기 오류 | {bundle}")
     if archive_digest(bundle / ARCHIVE) != item["archive_sha256"]:
         raise ValueError(f"SQLite 압축본 해시 불일치 | {bundle}")
-    if period == INITIAL:
+    if source == GAP_SOURCE or period == INITIAL:
+        # 기상 보완은 한 날짜만으로 복구할 수 있어 이전 사본에 의존하지 않는다.
+        if source == GAP_SOURCE and (
+            item["first_day"] != period or item["state"]["last_id"] != 0
+        ):
+            raise ValueError("기상 보완 전체 사본의 날짜 또는 상태가 다릅니다.")
         if previous or item["previous"] is not None or item["after_id"] != 0:
             raise ValueError("최초 사본 연결 오류")
         date.fromisoformat(item["first_day"])
@@ -165,10 +175,10 @@ def verify_part(path, item):
             progress_state(database, source) != item["state"]["progress"]
         ):
             raise ValueError(f"SQLite 행 검증 오류 | {path}")
-        if item["period"] == INITIAL and (
+        if (source == GAP_SOURCE or item["period"] == INITIAL) and (
             item["part"] != item["state"]["tables"] or schema_digest(database) != item["state"]["schema"]
         ):
-            raise ValueError("최초 사본의 스키마 또는 내용 불일치")
+            raise ValueError("전체 사본의 스키마 또는 내용 불일치")
 
 
 def verify_database_bundle(bundle):
@@ -237,7 +247,35 @@ def publish(bundle, source, period, path, state, part, previous, first_day):
     return checked
 
 
+def archive_gap_snapshot(data_dir, today):
+    """누락 검사기의 DB를 건드리지 않고 UTC 생성일별 첫 사본만 확정한다."""
+    filename = DATABASE_FILES[GAP_SOURCE]
+    original = data_dir / "history" / ROAD_WEATHER.name / filename
+    period = today.isoformat()
+    bundle = data_dir / "archive" / GAP_SOURCE / period
+    size = file_state(original)[0]
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+
+    if os.path.lexists(bundle):
+        verify_database_bundle(bundle)
+        print(f"기상 보완 사본 재사용 | {period}")
+        return 0
+
+    require_space(bundle.parent, size * 4 + 8 * 1024 * 1024)
+    with TemporaryDirectory(dir=bundle.parent, prefix=".snapshot-") as folder:
+        snapshot = Path(folder) / filename
+        # 운영 DB를 파일 복사하는 대신 SQLite가 확정된 행을 일관되게 읽도록 한다.
+        with closing(read_only(original)) as live, closing(sqlite3.connect(snapshot)) as copy:
+            live.backup(copy, pages=512, sleep=0.1)
+            state = database_state(copy, GAP_SOURCE)
+        publish(bundle, GAP_SOURCE, period, snapshot, state, state["tables"], None, today)
+    return 1
+
+
 def archive_database(data_dir, source, today):
+    if source == GAP_SOURCE:
+        return archive_gap_snapshot(data_dir, today)
+
     # 첫 실행에는 지금까지 커밋된 전체를 한 번만 보존한다. 이후에는 마감일의 행만 추가한다.
     original = data_dir / "history" / source / DATABASE_FILES[source]
     directory = data_dir / "archive" / source

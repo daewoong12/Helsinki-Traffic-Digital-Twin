@@ -287,7 +287,7 @@ def main(source=None):
                     raise ValueError("SQLite 원본과 마감 목록 불일치")
                 counts = {name: details["rows"] for name, details in actual["tables"].items()}
                 # 모델 판본은 메타데이터이므로 지점별 값 행 수와 중복 합산하지 않는다.
-                total += counts.get("history", counts.get("forecast_values", 0))
+                total += counts.get("history", counts.get("forecast_values", counts.get("gaps", 0)))
                 print(f"{selected} | {bundles[-1]['period']} | {counts} | SQLite 원본 일치")
             except (*ERRORS, sqlite3.Error) as error:
                 print(f"검사 실패 | {selected} | {error}")

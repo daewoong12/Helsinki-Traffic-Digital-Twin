@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from Config.settings import DATABASE_FILES
+from Config.settings import DATABASE_FILES, GAP_SOURCE
 from Storage.archive import ARCHIVE, MANIFEST, RAW_FOLDER, file_state, staging_directory
 from Storage.sqlite_archive import (
     INITIAL, TABLES, database_state, read_bundle, read_only, require_space, unpack, verify_part,
@@ -63,6 +63,22 @@ def restore_database(directory, destination, items):
         if position == len(items):
             return 0
 
+    if source == GAP_SOURCE:
+        # 기존 사본이 과거 목록과 일치할 때만 검증한 최신 전체본으로 교체한다.
+        latest = items[-1]
+        with TemporaryDirectory(dir=destination.parent, prefix=".restore-") as folder:
+            candidate = unpack(directory / latest["period"], latest, Path(folder))
+            verify_part(candidate, latest)
+            if exists:
+                if before != file_state(destination) or any(
+                    os.path.lexists(str(destination) + suffix) for suffix in ("-wal", "-shm", "-journal")
+                ):
+                    raise ValueError("복구 중 PC 기상 보완 DB가 변경되었거나 사용 중입니다.")
+                candidate.replace(destination)
+            else:
+                publish_file(candidate, destination)
+        return 1
+
     # 새 DB는 임시 경로에서 전부 검증한 뒤 공개한다. 기존 DB는 한 묶음 단위로 확정한다.
     with TemporaryDirectory(dir=destination.parent, prefix=".restore-") as temporary:
         target = destination
@@ -104,9 +120,43 @@ def restore_database(directory, destination, items):
     return len(items) - position if exists else len(items)
 
 
+def gap_bundles(directory, end, inventory):
+    """서버가 실제로 보관한 날짜만 받는다. 중간에 빠진 날의 상태는 만들어내지 않는다."""
+    local = {path.name for path in directory.glob("????-??-??")}
+    periods = local
+    if inventory is not None:
+        # 인덱스의 경로는 ./road_weather_gaps/날짜/파일이다. 임시 작업 폴더는 제외한다.
+        prefix = f"./{GAP_SOURCE}/"
+        periods = {key.split("/")[2] for key in inventory
+                   if key.startswith(prefix) and key.count("/") == 3}
+        if local - periods:
+            raise ValueError("EC2 목록에서 PC 기상 보완 사본의 날짜가 빠졌습니다. 기존 파일을 보존합니다.")
+    if not periods:
+        raise ValueError("기상 보완 사본이 없습니다.")
+
+    items = []
+    downloaded = 0
+    for period in sorted(periods):
+        day = date.fromisoformat(period)
+        if day.isoformat() != period:
+            raise ValueError("기상 보완 사본 날짜 형식 오류")
+        if items and day - date.fromisoformat(items[-1]["period"]) > timedelta(days=1):
+            logging.warning("기상 보완 사본 날짜 공백 | %s ~ %s", items[-1]["period"], period)
+        item, count = obtain(directory, GAP_SOURCE, period, None, inventory)
+        items.append(item)
+        downloaded += count
+
+    # 오전 9시 30분부터는 당일 생성본까지 있어야 성공으로 기록한다.
+    if inventory is not None and end and items[-1]["period"] < end.isoformat():
+        raise ValueError(f"기상 보완 사본이 아직 없습니다. UTC {end}")
+    return items, downloaded
+
+
 def database_bundles(data_dir, source, end=None, inventory=None):
     """로컬 검사 시에는 쓰기나 전송 없이 확인된 묶음을 순서대로 반환한다."""
     directory = data_dir / "archive" / source
+    if source == GAP_SOURCE:
+        return gap_bundles(directory, end, inventory)
     base, downloaded = obtain(directory, source, INITIAL, None, inventory)
     items = [base]
     day = date.fromisoformat(base["first_day"])
