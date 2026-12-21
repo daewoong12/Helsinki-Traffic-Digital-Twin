@@ -32,6 +32,7 @@ Data/
 ├── raw/                       가공 전 원본 · 검사와 분석 시작점
 │   ├── ring1/YYYY-MM-DD/      관측소별 교통 원본
 │   ├── road_weather/YYYY-MM-DD/  관측소별 도로 기상 원본
+│   ├── road_weather_gaps/gaps.sqlite3      도로 기상 보완 이력과 최신 판정
 │   ├── traffic_messages/YYYY-MM-DD/  사고·돌발상황·공사 공지
 │   ├── helsinki_calendar/calendar.sqlite3  행사·장소·공휴일
 │   └── fmi_forecast/forecast.sqlite3       FMI 지점별 예보 이력
@@ -42,6 +43,7 @@ Data/
 │   └── fmi_weather/           핀란드 기상청 관측 이력
 ├── processed/                 과거 이력에서 만든 측정 날짜별 분석용 CSV
 │   ├── tms/                   기간별 차량 파일 확보 현황과 방향별 고정 5분 집계
+│   │   └── gaps/시작일_종료일/  갱신 간격·방향별 공백 및 통과 이력 대조표
 │   ├── road_weather_history/  도로 기상 중복 정리 결과
 │   └── fmi_weather/           핀란드 기상청 원래 관측 시각별 표
 │       └── summary/           일별 통계와 관측소별 항목·단위·갱신 간격
@@ -60,7 +62,7 @@ PC의 `C:\unreal11\Traffic`에서 PowerShell을 열고 다음 한 줄로 `Data/r
 | --- | --- |
 | `--date 2026-12-16` | 해당 UTC 날짜에 보관한 모든 종류 |
 | `--source ring1` 또는 `--source road_weather` | 교통 또는 기상 한 종류 |
-| `--source helsinki_calendar` 또는 `--source fmi_forecast` | SQLite 누적 사본과 압축본 전체 검사. 날짜 필터는 사용하지 않습니다. |
+| `--source road_weather_gaps`, `--source helsinki_calendar`, `--source fmi_forecast` | 선택한 SQLite의 PC 복구본과 보관 목록을 대조합니다. 날짜 필터는 사용하지 않습니다. |
 | `--sensors` | 각 관측소와 센서의 갱신 시각과 공백 내역 |
 | `--at "2026-12-16 09:00:00"` | 지정한 한국 시각 직전 24시간. `--date`와 함께 쓰지 않습니다. |
 
@@ -99,6 +101,32 @@ VS Code에서 [첫 분석 노트북](Analysis/01_read_ring1.ipynb)을 열고 프
 
 출처는 [Fintraffic / Digitraffic](https://www.digitraffic.fi/en/terms-of-service/)이며 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)으로 제공됩니다. 원본을 무손실 압축했고 두 분석표는 시간 변환·품질 검사·집계를 거쳐 생성했습니다.
 
+### 교통 원본을 복구할 수 있는지, 실시간 공백을 얼마나 설명할 수 있는지 확인하기
+
+PC PowerShell에서 실행합니다. 서버와 통신하지 않습니다. 기본 범위는 PC에 있는 첫날부터 마지막 날까지입니다. 기간을 줄이려면 UTC 수신일 기준 `--start YYYY-MM-DD --end YYYY-MM-DD`를 함께 붙입니다.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m Validation.check_ring1_gaps --verify-archives
+```
+
+1. `Validation/check_ring1_gaps.py`의 `collect_updates`는 지도, 관측소 정보, 마감 파일을 대조합니다. `--verify-archives`를 붙이면 날짜별 백업을 임시 폴더에 풀고 파일 명칭·크기·행 수·SHA-256을 대조합니다. 저장됐던 수신 기록까지 복구할 수 있습니다. 손상되거나 사라진 PC 원본은 덮어쓰지 않습니다.
+2. `sensor_report`는 관측소와 센서별로 서로 다른 원천 시각을 정렬합니다. 갱신 간격이 평소 중앙값의 2배 이상이면 경고합니다. 차로별 발행 조건도 다르므로 이 수치를 유실 메시지 수로 해석하지 않습니다.
+3. `direction_report`는 모든 지점이 수신을 시작한 뒤부터 공통으로 확인 가능한 마지막 온전한 UTC 5분까지 살핍니다. [Fintraffic 센서 명세](https://www.digitraffic.fi/en/road-traffic/lam/)에서 방향 1의 속도·환산량은 5122·5116, 방향 2는 5125·5119입니다. 5분 안에 두 값의 원천 시각이 한 번이라도 일치하면 해당 조합을 확보한 것입니다. 0은 유효하고 null, 보관 메시지, 같은 시각의 충돌값은 비교에서 제외합니다. 이 검사는 두 값을 묶을 수 있는지를 확인하며 무수신 원인까지 판정하지 않습니다.
+4. `read_passages`는 같은 UTC 구간을 헬싱키 현지 통과일로 바꾸고 `Pipeline/prepare_tms_history.py`의 필터를 재사용합니다. 일별 차량 파일에서 다시 센 차량 수와 평균속도는 **고정 5분 구간**의 값입니다. MQTT의 **최근 5분 이동 구간** 메시지와 구별합니다. 파일이 없으면 `missing_file`, 통과 기록이 없으면 `no_record`로 남기며 임의로 0을 채우지 않습니다. 추후 확보한 이력을 과거 시점의 실시간 예측 입력으로 사용하지 않습니다.
+5. `hourly_report`는 12개 고정 5분 구간이 모두 유효하고 MQTT의 고정 1시간 집계에 상충하는 값이 없을 때 같은 방향과 시각을 대조합니다. 반복 전송된 5054·5055를 한 번만 세고, 5056·5057과 비교할 속도는 각 구간의 유효 차량 수로 가중합니다. 차로 번호 하나를 제외했을 때 평균 절대 오차가 줄면 해당 방향에 검토 표시를 붙입니다. 실제 차로를 제외하거나 원본을 변경하지 않습니다.
+
+같은 기간을 다시 실행하면 `Data/processed/tms/gaps/시작일_종료일/`의 분석표 5개만 갱신합니다.
+
+| 파일 | 먼저 볼 내용 |
+| --- | --- |
+| `sensors.csv` | 센서별 수신 건수, 평소 간격, 최장 공백, 5분 동안 원천 갱신이 없던 구간 수 |
+| `intervals.csv` | 긴 간격의 양쪽 원천 시각과 경과 초 |
+| `direction_gaps.csv` | 방향별 빈 조합과 원인, 통과 자료 확보 상태, 고정 구간 재계산값, CSV 실제 확보 시각 |
+| `hourly_check.csv` | 같은 1시간에 대한 MQTT와 CSV의 차량 수·속도 비교 |
+| `lane_check.csv` | 전체 차로와 한 차로를 뺀 경우의 시간당 차량 수 평균 절대 오차 |
+
+`assessment`의 `fixed_only`는 고정 구간 분석용, `review_lanes`는 차로 범위 확인 필요, `no_hourly_check`는 비교 가능한 1시간 자료 없음, `unavailable`은 계산 불가입니다. 어떤 경우에도 MQTT 원본에 행을 추가하지 않습니다. 새 통과 파일을 받을 때는 위의 `Pipeline.download_tms_history` 명령으로 **헬싱키 현지에서 마감한 날짜**를 지정한 뒤 다시 검사합니다. 백업·PC 동기화 일정과 별도로 실행하는 PC용 검사입니다.
+
 ### 12월 14·15일 기상 이력 보기
 
 PC의 `Data/processed`에서 CSV를 엽니다. 파일 날짜는 UTC 측정일입니다. PC 프로젝트 루트의 PowerShell에서 아래 명령을 실행하면 같은 이틀의 표를 다시 만들 수 있습니다. EC2 수집기나 자동 백업 일정에 연결된 작업은 없습니다.
@@ -124,7 +152,7 @@ PC의 리팩터링 버전은 교통과 기상을 별도 서비스로 실행합�
 | 실시간 수신 | `Collector/collect_ring1.py`와 `Collector/collect_road_weather.py`가 각각 `Collector/mqtt_client.py`를 사용합니다. 기상 연결의 `weather-v2/status` 알림은 수신 여부만 기록하고 관측 파일에서 제외합니다. |
 | 한 번 조회 | `Collector/api_client.py`에서 요청하고 `Pipeline/`의 각 명령이 응답을 해석합니다. |
 | 저장·보관 | `Storage/writer.py`가 원본을 한 줄씩 기록합니다. `Storage/archive.py`가 압축·검증·복구를 맡고 `Storage/sync.py`가 EC2 압축본과 교통 원본을 PC로 전송합니다. |
-| 점검 | PC에서는 `Validation/check_raw.py`가 교통·기상·공지와 두 SQLite 복구본을 함께 검사합니다. 교통·기상 개별 검사도 같은 코드를 사용합니다. EC2 기상 수집기의 `--check`는 실시간 수집 폴더의 최근 15분을 읽습니다. |
+| 점검 | PC의 `Validation/check_raw.py`가 교통·기상·공지와 SQLite 복구본 3개를 검사합니다. `Validation/check_ring1_gaps.py`는 교통 분석 공백과 차량 기록을 대조합니다. EC2 기상 수집기의 `--check`는 실시간 수집 폴더의 최근 15분을 읽습니다. |
 | 교통 공지 | `Collector/collect_traffic_messages.py`에서 공사·교통 공지를 함께 받고 `Storage/traffic_messages.py`에서 두 경로의 같은 버전을 한 번만 저장합니다. |
 | 행사·공휴일 | `Collector/linked_events.py`가 공개 목록의 페이지를 읽고 `Pipeline/collect_calendar.py`가 범위와 갱신 순서를 정합니다. `Storage/calendar_history.py`가 판본과 최초 수신 시각을 기록합니다. |
 | FMI 예보 | `Collector/fmi_forecast.py`가 모델 목록과 지점별 값을 조회합니다. `Storage/forecast_history.py`가 저장과 원본 복구를 맡고 `Pipeline/collect_fmi_forecast.py`가 수집·검사를 실행합니다. |
@@ -242,6 +270,22 @@ sudo systemctl enable --now traffic-messages.service
 2. **이 PC에서 로그인할 때와 오전 9시 30분**에 Windows 작업 `Traffic-Archive-Sync`가 실행됩니다. 9시 30분부터 전날 자료가 대상에 포함됩니다. 교통·기상은 UTC 2026-12-16, 공지는 UTC 2026-12-17부터 관리합니다. 저장소를 복제한 다른 PC에는 작업과 SSH 접속 설정이 자동으로 등록되지 않습니다.
 3. PC는 `Data/archive`에 없는 묶음만 내려받습니다. 압축본이 있고 원본 날짜 폴더가 없으면 `Data/raw`에 다시 풉니다. 기존 원본 폴더에서 파일이 일부 빠졌거나 크기가 다르면 원본을 보존하고 오류를 기록합니다. 같은 크기의 내용 변경까지 대조할 때는 `Validation.check_raw`를 사용합니다.
 
+#### 도로 기상 보완 DB의 전체 사본과 복구
+
+기상 검사와 백업은 서로 다른 작업입니다. 다음 순서대로 코드를 읽으면 한 기록이 어떻게 PC로 이동하는지 확인할 수 있습니다.
+
+1. EC2 `~/traffic/Pipeline/check_weather_gaps.py`가 매시 10분·40분에 실시간 수신 내역과 도로 기상 이력을 비교합니다. `Data/history/road_weather/gaps.sqlite3`의 `gaps` 표는 관측소·센서·측정 시각을 한 키로 사용합니다. `api_only`는 API에서만 확인한 후보입니다. 같은 측정이 뒤늦게 MQTT에서 확인되면 기존 행이 `matched`로 바뀔 수 있습니다. 값이 충돌하거나 대응이 불확실한 `review`는 자동으로 사용하지 않습니다. 최초 검토 대상은 로그에만 남을 수 있습니다. `fetched`는 API에서 실제로 확보한 시각입니다.
+2. EC2 `~/traffic-tools/Config/settings.py`가 `road_weather_gaps`를 등록하고 `Storage/sqlite_archive.py`의 `archive_gap_snapshot`이 SQLite 온라인 백업으로 전체 사본을 만듭니다. 한국 시각 오전 9시 15분에 `Data/archive/road_weather_gaps/YYYY-MM-DD/`로 저장합니다. 이 날짜는 **UTC 사본 생성일**이며 센서 측정일과 다를 수 있습니다. 같은 날 다시 실행하면 이전 사본을 검증해 재사용합니다. 그 뒤의 변경은 다음 사본에 반영됩니다. 누락된 날짜의 과거 상태를 임의로 재현하지 않습니다.
+3. PC의 기존 `Traffic-Archive-Sync`가 `Pipeline.sync_archives`를 실행합니다. `Storage/sqlite_sync.py`의 `gap_bundles`가 빠진 날짜만 내려받습니다. `restore_database`는 DB의 모든 열과 구조를 비교합니다. 행 수가 같아도 상태가 바뀌면 검증된 최신 사본으로 교체합니다. 이전 백업과 일치하지 않는 PC 파일은 보존하고 중단합니다.
+4. 분석할 때는 `Data/raw/road_weather_gaps/gaps.sqlite3`를 읽습니다. MQTT 원본과 이력을 단순 합산하지 않습니다. 보완값을 쓰기 전 상태·측정 시각·조회 시각을 확인하세요.
+
+PC PowerShell에서 아래 첫 명령은 모든 자료의 동기화를 실행하고 두 번째 명령은 보완 DB만 검사합니다.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m Pipeline.sync_archives
+.\.venv\Scripts\python.exe -B -m Validation.check_raw --source road_weather_gaps
+```
+
 #### 행사·공휴일과 FMI 예보의 SQLite 백업
 
 같은 EC2 마감 타이머와 Windows 작업을 사용합니다. EC2 수집기의 운영 DB는 `~/traffic/Data/history`, 마감 명령은 `~/traffic-tools`에 있습니다. 두 자료의 파일명은 `Config/settings.py`의 `DATABASE_FILES`에서 관리합니다.
@@ -260,7 +304,7 @@ PC에서 다음 명령은 데이터를 변경하지 않고 묶음 연결과 복�
 .\.venv\Scripts\python.exe -B -m Validation.check_raw --source fmi_forecast
 ```
 
-PC의 압축본만으로 두 DB를 복구할 때는 아래 명령을 실행합니다. 이미 일치하면 파일을 다시 만들지 않습니다. 압축본 누락 시 일반 동기화 명령 `python -B -m Pipeline.sync_archives`로 서버의 사본부터 받습니다. 기존 DB가 검증 목록과 다르면 원본을 보존하고 오류 원인을 확인하세요.
+PC의 압축본만으로 기상 보완·행사·예보 DB를 복구할 때는 아래 명령을 실행합니다. 이미 일치하면 파일을 다시 만들지 않습니다. 압축본 누락 시 일반 동기화 명령 `python -B -m Pipeline.sync_archives`로 서버의 사본부터 받습니다. 기존 DB가 검증 목록과 다르면 원본을 보존하고 오류 원인을 확인하세요.
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m Pipeline.sync_archives --offline-databases
