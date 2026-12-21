@@ -1,0 +1,15 @@
+[Unit]
+Description=Check road weather gaps every 30 minutes
+
+[Timer]
+# 매시 10분과 40분에 실행한다.
+OnCalendar=*-*-* *:10,40:00 UTC
+
+# 서버가 꺼져 있는 동안 놓친 예약을 부팅 후 보충한다.
+Persistent=true
+
+AccuracySec=10s
+Unit=traffic-weather-gaps.service
+
+[Install]
+WantedBy=timers.target

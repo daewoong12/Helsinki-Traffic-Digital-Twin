@@ -1,0 +1,24 @@
+[Unit]
+Description=Traffic Twin road weather gap detection
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=1200
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=ubuntu
+
+# 기존 EC2 수집 프로젝트를 사용한다.
+WorkingDirectory=/home/ubuntu/traffic
+
+ExecStart=/home/ubuntu/traffic/.venv/bin/python -B -u -m Pipeline.check_weather_gaps --save
+
+# 일시적인 네트워크 오류가 발생하면 재시도한다.
+Restart=on-failure
+RestartSec=3min
+
+TimeoutStartSec=10min
+Nice=10
+UMask=0027
+NoNewPrivileges=true
