@@ -70,9 +70,9 @@ PC의 `C:\unreal11\Traffic`에서 PowerShell을 열고 다음 한 줄로 `Data/r
 
 ### PC에서 관측소별 수신 원본 읽기
 
-VS Code에서 [첫 분석 노트북](Analysis/01_read_ring1.ipynb)을 열고 프로젝트의 `.venv`를 커널로 선택한 뒤 위에서부터 실행합니다. 지도 `Data/geo/ring1_stations.geojson`과 2026년 12월 14~17일(UTC)의 `Data/raw/ring1/` 날짜별 폴더가 필요합니다. 지도와 관측 원본, 백업은 Git에 포함되지 않습니다.
+PC에 지도 `Data/geo/ring1_stations.geojson`과 UTC 수신일 기준 2026년 12월 14~20일의 `Data/raw/ring1/` 원본 70개(7일 × 10곳)를 준비합니다. 6번 셀에서 읽는 `Data/processed/tms/gaps/2026-12-14_2026-12-20/sensors.csv`가 없으면 아래 차량 이력 절차의 `Data/history/tms/stations/metadata.json`을 준비한 뒤 프로젝트 루트의 PowerShell에서 `.\.venv\Scripts\python.exe -B -m Validation.check_ring1_gaps --start 2026-12-14 --end 2026-12-20`을 실행합니다. 이 명령은 해당 기간의 검사표 5개를 다시 만듭니다. 지도·원본·백업·검사표는 Git에 포함되지 않습니다.
 
-날짜마다 관측소 10곳의 번호를 지도와 대조합니다. `Data/archive/ring1/`에 해당 날짜의 백업이 있으면 검증 목록과 원본 내용도 비교합니다. 17일 20036번 파일의 첫 줄에서 센서 값을 확인한 뒤, 40개 파일을 하나의 표로 합칩니다. 빈 파일이 있거나 관측소 번호가 다르면 중단합니다. 각 행의 `source_file`과 `line_number`로 원본 파일과 줄을 찾을 수 있습니다. 공개 커밋 전에는 셀 출력을 지워 로컬 경로와 원본이 함께 올라가지 않도록 합니다.
+VS Code에서 [첫 분석 노트북](Analysis/01_read_ring1.ipynb)을 열고 프로젝트의 `.venv`를 커널로 선택해 위에서부터 실행합니다. 날짜별 관측소를 지도와 대조하고, `Data/archive/ring1/`에 백업이 있으면 검증 목록과 원본을 비교합니다. 7번 셀은 인터넷으로 [Fintraffic 센서 목록](https://tie.digitraffic.fi/api/tms/v1/sensors)을 조회합니다. 12번 셀에서 검사표와 원본의 메시지 수가 각각 1,956,444건인지 확인합니다. 방향별 평균속도·시간당 환산 교통량·속도비를 선택하면 426,076건이며 관측소·방향·측정 시각·항목 기준 중복은 0건입니다. 원본 위치는 `traffic`의 `source_file`과 `line_number`로 찾습니다. 공개 커밋 전에는 로컬 경로와 원본이 포함된 셀 출력을 지웁니다.
 
 ### PC에서 91일치 차량 통과 기록을 받거나 다시 검사하기
 
