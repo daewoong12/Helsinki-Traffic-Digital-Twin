@@ -39,7 +39,7 @@ def load_source(day, stations, test_restore):
     return files
 
 
-def collect_updates(days, stations, test_restore):
+def collect_updates(days, stations, test_restore, *, received_times=None):
     # 메모리에 원본 전체 대신 센서별 시각과 비교에 필요한 값만 남긴다.
     times = defaultdict(list)
     missing_values = Counter()
@@ -61,7 +61,9 @@ def collect_updates(days, stations, test_restore):
                 key = (station, sensor)
                 for received, data in rows:
                     stamp, value = data["time"], data["value"]
-                    times[key].append(stamp)
+                    # 보완표는 수신 시각이 필요하고, 진단표만 전체 센서의 갱신 간격이 필요하다.
+                    if received_times is None:
+                        times[key].append(stamp)
                     first, last = spans.get(station, (received, received))
                     spans[station] = min(first, received), max(last, received)
                     if value is None:
@@ -70,6 +72,9 @@ def collect_updates(days, stations, test_restore):
                         # 동일 시각의 값이 충돌하면 임의 선택하지 않고 비교에서 제외한다.
                         if moving[key].setdefault(stamp, value) != value:
                             moving[key][stamp] = None
+                        if received_times is not None:
+                            identity = station, sensor, stamp
+                            received_times[identity] = min(received_times.get(identity, received), received)
                     elif sensor in hourly_ids:
                         start = data["start"]
                         if data["end"] - start != 3600 or start % 3600:
@@ -141,21 +146,24 @@ def read_passages(stations, windows):
     return values
 
 
-def direction_report(stations, moving, windows, passages, assessments):
-    gaps = []
+def direction_windows(stations, moving, windows):
+    # 진단과 보완에서 같은 공백 기준을 쓴다. 이동 5분 자료가 겹치면 마지막 완전한 한 쌍만 고른다.
     for station in stations:
         number = station.station_id
         for direction, (speed, flow) in MOVING.items():
             # 0은 유효한 수신값이다. 같은 지점·방향·시각의 속도와 환산량이 함께 있어야 한다.
             speeds = {stamp for stamp, value in moving[number, speed].items() if value is not None}
             flows = {stamp for stamp, value in moving[number, flow].items() if value is not None}
-            paired = {int(stamp // 300) * 300 for stamp in speeds & flows}
+            paired = {}
+            for stamp in speeds & flows:
+                start = int(stamp // 300) * 300
+                paired[start] = max(paired.get(start, stamp), stamp)
             speed_windows = {int(stamp // 300) * 300 for stamp in speeds}
             flow_windows = {int(stamp // 300) * 300 for stamp in flows}
             for start in windows:
                 if start in paired:
-                    continue
-                if start not in speed_windows and start not in flow_windows:
+                    reason = ""
+                elif start not in speed_windows and start not in flow_windows:
                     reason = "both_unavailable"
                 elif start not in speed_windows:
                     reason = "speed_unavailable"
@@ -163,13 +171,24 @@ def direction_report(stations, moving, windows, passages, assessments):
                     reason = "flow_unavailable"
                 else:
                     reason = "different_times"
-                status, count, mean, fetched, _ = passages.get(
-                    (number, direction, start), ("before_start", None, None, "", {})
-                )
-                # 통과 기록의 고정 창 재계산치는 실시간 이동 창과 의미가 달라 별도 열로만 제공한다.
-                use = assessments.get((number, direction), "no_hourly_check") if status == "ok" else "unavailable"
-                gaps.append((number, direction, utc_text(start), utc_text(start + 300), reason,
-                             status, use, count if status == "ok" else None, mean if status == "ok" else None, fetched))
+                yield number, direction, start, paired.get(start), reason
+
+
+def gap_details(number, direction, start, passages, assessments):
+    # 통과 기록의 고정 창 재계산치는 실시간 이동 창과 의미가 달라 별도 출처로 보존한다.
+    status, count, mean, fetched, _ = passages.get(
+        (number, direction, start), ("before_start", None, None, "", {})
+    )
+    use = assessments.get((number, direction), "no_hourly_check") if status == "ok" else "unavailable"
+    return status, use, count if status == "ok" else None, mean if status == "ok" else None, fetched
+
+
+def direction_report(stations, moving, windows, passages, assessments):
+    gaps = []
+    for number, direction, start, stamp, reason in direction_windows(stations, moving, windows):
+        if stamp is None:
+            details = gap_details(number, direction, start, passages, assessments)
+            gaps.append((number, direction, utc_text(start), utc_text(start + 300), reason, *details))
     result = pd.DataFrame(gaps, columns=["station_id", "direction", "start_utc", "end_utc",
                                          "mqtt_reason", "csv_status", "assessment", "fixed_vehicle_count",
                                          "fixed_mean_speed_kmh", "csv_received_at"])
