@@ -43,6 +43,7 @@ Data/
 │   └── fmi_weather/           핀란드 기상청 관측 이력
 ├── processed/                 과거 이력에서 만든 측정 날짜별 분석용 CSV
 │   ├── tms/                   기간별 차량 파일 확보 현황과 방향별 고정 5분 집계
+│   │   ├── ring1_5min.csv     실시간 수신값과 검증한 차량 이력 보완값을 구분한 분석표
 │   │   └── gaps/시작일_종료일/  갱신 간격·방향별 공백 및 통과 이력 대조표
 │   ├── road_weather_history/  도로 기상 중복 정리 결과
 │   └── fmi_weather/           핀란드 기상청 원래 관측 시각별 표
@@ -125,7 +126,34 @@ PC PowerShell에서 실행합니다. 서버와 통신하지 않습니다. 기본
 | `hourly_check.csv` | 같은 1시간에 대한 MQTT와 CSV의 차량 수·속도 비교 |
 | `lane_check.csv` | 전체 차로와 한 차로를 뺀 경우의 시간당 차량 수 평균 절대 오차 |
 
-`assessment`의 `fixed_only`는 고정 구간 분석용, `review_lanes`는 차로 범위 확인 필요, `no_hourly_check`는 비교 가능한 1시간 자료 없음, `unavailable`은 계산 불가입니다. 어떤 경우에도 MQTT 원본에 행을 추가하지 않습니다. 새 통과 파일을 받을 때는 위의 `Pipeline.download_tms_history` 명령으로 **헬싱키 현지에서 마감한 날짜**를 지정한 뒤 다시 검사합니다. 백업·PC 동기화 일정과 별도로 실행하는 PC용 검사입니다.
+`assessment`의 `fixed_only`는 고정 구간 분석용, `review_lanes`는 차로 범위 확인 필요, `no_hourly_check`는 비교 가능한 1시간 자료 없음, `unavailable`은 계산 불가입니다. 위 5개 진단표는 지정한 기간을 직접 검사할 때 만듭니다. 자동 보완은 아래 분석표만 갱신하며 MQTT 원본에 행을 추가하지 않습니다.
+
+### 매일 차량 통과 이력으로 5분 공백 보완하기
+
+PC에서 **[Data/processed/tms/ring1_5min.csv](Data/processed/tms/ring1_5min.csv)**를 엽니다. 한 행은 관측소 한 곳의 한 방향과 5분 구간입니다. `station_id`, `direction`, `start_utc`로 행을 찾습니다. `end_utc`는 포함하지 않습니다. 평균속도는 `mean_speed_kmh`(km/h)로 읽고, 비교할 때는 `source`로 출처를 구분합니다.
+
+| `source` | 선택 기준 | 교통량 |
+| --- | --- | --- |
+| `mqtt` | 같은 측정 시각에 받은 이동 5분 속도와 교통량 중 마지막 완전한 한 쌍입니다. 실제 0도 유지합니다. | `mqtt_flow_vph`는 시간당 환산량(대/시간)입니다. |
+| `tms_fixed` | 실시간 쌍이 없고 `csv_status=ok`, `assessment=fixed_only`인 구간입니다. 오류 차량을 제외한 통과 기록으로 고정 5분 평균을 냅니다. | `fixed_vehicle_count`는 5분간 유효 차량 수(대)입니다. |
+| `missing` | 파일 미확보, 무기록, 차로 범위 검토, 시각 중복 등으로 판단을 보류합니다. | 값은 비워 둡니다. |
+
+예를 들어 23011번 방향 1의 UTC 2026-12-14 22:30~22:35에는 실시간 쌍이 없었습니다. 헬싱키 15일 00:30~00:35에 통과한 20대의 평균은 53.95 km/h입니다. 이 파일을 받은 시각은 UTC 17일 08:31이므로 14일 당시 예측에 쓸 수 없습니다. `measured_at`은 실시간 센서의 측정 시각, `received_at`은 실시간 한 쌍을 모두 받았거나 통과 파일을 확보한 시각, `calculated_at`은 해당 분석표 구간을 계산한 시각입니다. 실시간 예측에는 당시까지 수신한 원본만 사용합니다.
+
+1. 이 PC의 Windows 작업 `Traffic-TMS-History-Sync`가 매일 **한국 시각 오후 4시 30분**과 로그인 2분 뒤에 `Pipeline.sync_tms_history`를 실행합니다. 로그인한 사용자 권한으로 동작합니다. PC가 꺼져 있거나 로그아웃한 동안 빠진 날짜는 다음 실행에서 따라잡습니다. 기존 오전 9시 30분의 `Traffic-Archive-Sync`는 그대로 운영합니다. 다른 PC에 저장소만 복제하면 예약은 등록되지 않습니다.
+2. 첫 교통 원본 날짜부터 직전 오후 4시 30분 회차의 헬싱키 전날까지 운영 중인 모든 지점의 누락 파일만 받습니다. `Data/history/tms/현지 날짜/관측소 번호/`에 검증한 압축 파일과 수신 시각을 보존합니다. 먼저 받은 파일은 먼저 반영합니다. 공개 지연이나 통신 실패가 있으면 종료 코드 1을 남기고 30분 간격으로 최대 두 번 더 시도합니다. 미확보 파일은 이후 회차에서도 다시 확인합니다.
+3. 보완표는 공통 수신 범위를 7일씩 나누고 앞뒤 하루까지 읽어 자정 경계와 방향별 고정 1시간 대수를 대조합니다. `ring1_5min.index.json`은 입력 파일 상태와 출력 내용 비교값이 같은 부분을 재사용하는 색인입니다. 원본 파손 등으로 계산에 실패하면 이전 표를 유지합니다. 분석 규칙을 바꾼 뒤에는 `--rebuild`로 다시 계산합니다.
+
+PC 프로젝트 루트의 PowerShell에서 첫 두 명령은 다음 예약과 최근 결과를 확인합니다. `LastTaskResult`가 0이면 정상 종료입니다. 세 번째는 외부 접속 없이 전 기간을 다시 계산하고, 마지막은 임시 자료로 보완 규칙을 검사합니다.
+
+```powershell
+Get-ScheduledTaskInfo -TaskName 'Traffic-TMS-History-Sync' | Format-List LastRunTime,LastTaskResult,NextRunTime
+Get-Content -LiteralPath '.\Data\history\tms\sync.log' -Encoding UTF8 -Tail 10
+.\.venv\Scripts\python.exe -B -m Pipeline.sync_tms_history --offline --rebuild
+.\.venv\Scripts\python.exe -B -m unittest Validation.test_tms_sync
+```
+
+2026-12-22 최초 적용 때 UTC 수신일 14~21일의 공통 44,300구간 중 실시간 42,836개와 이력 보완 1,019개를 확인했습니다. 남은 445개는 파일 미확보 413개, 무기록 2개, 차로 검토 30개였습니다. 이후 수치는 실행 기록에서 확인합니다.
 
 ### 12월 14·15일 기상 이력 보기
 
