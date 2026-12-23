@@ -71,9 +71,28 @@ PC의 `C:\unreal11\Traffic`에서 PowerShell을 열고 다음 한 줄로 `Data/r
 
 ### PC에서 관측소별 수신 원본 읽기
 
-PC에 지도 `Data/geo/ring1_stations.geojson`과 UTC 수신일 기준 2026년 12월 14~20일의 `Data/raw/ring1/` 원본 70개(7일 × 10곳)를 준비합니다. 6번 셀에서 읽는 `Data/processed/tms/gaps/2026-12-14_2026-12-20/sensors.csv`가 없으면 아래 차량 이력 절차의 `Data/history/tms/stations/metadata.json`을 준비한 뒤 프로젝트 루트의 PowerShell에서 `.\.venv\Scripts\python.exe -B -m Validation.check_ring1_gaps --start 2026-12-14 --end 2026-12-20`을 실행합니다. 이 명령은 해당 기간의 검사표 5개를 다시 만듭니다. 지도·원본·백업·검사표는 Git에 포함되지 않습니다.
+PC의 VS Code에서 [01 원본 읽기와 목차](Analysis/01_read_ring1.ipynb)를 열거나 아래 주제 하나를 바로 엽니다. 오른쪽 위 **Select Kernel → 프로젝트 .venv → Run All**로 실행합니다. 각 파일은 필요한 자료를 직접 읽습니다. 이전 노트북을 실행하거나 EC2에 접속할 필요가 없습니다. 표와 그래프는 노트북에 표시하고 원본, 백업, 보완표와 EC2 설정은 그대로 둡니다.
 
-VS Code에서 [첫 분석 노트북](Analysis/01_read_ring1.ipynb)을 열고 프로젝트의 `.venv`를 커널로 선택해 위에서부터 실행합니다. 날짜별 관측소를 지도와 대조하고, `Data/archive/ring1/`에 백업이 있으면 검증 목록과 원본을 비교합니다. 7번 셀은 인터넷으로 [Fintraffic 센서 목록](https://tie.digitraffic.fi/api/tms/v1/sensors)을 조회합니다. 12번 셀에서 검사표와 원본의 메시지 수가 각각 1,956,444건인지 확인합니다. 방향별 평균속도·시간당 환산 교통량·속도비를 선택하면 426,076건이며 관측소·방향·측정 시각·항목 기준 중복은 0건입니다. 원본 위치는 `traffic`의 `source_file`과 `line_number`로 찾습니다. 공개 커밋 전에는 로컬 경로와 원본이 포함된 셀 출력을 지웁니다.
+| 분석 노트북 | 확인할 질문 |
+|---|---|
+| [01 원본 읽기](Analysis/01_read_ring1.ipynb) | 원본 한 줄이 어떤 표로 바뀌고 10곳이 매일 들어왔을까? |
+| [02 센서 이름과 단위](Analysis/02_sensor_catalog.ipynb) | 어떤 관측소가 어떤 센서를 보내고 단위는 무엇일까? |
+| [03 방향별 5분 교통 상태](Analysis/03_traffic_5min.ipynb) | 같은 시각의 속도·교통량·속도비를 어떻게 한 행으로 만들까? |
+| [04 관측소별 결측률](Analysis/04_station_gaps.ipynb) | 어느 관측소와 방향에서 어떤 값이 자주 빌까? |
+| [05 날짜별·시간대별 결측률](Analysis/05_time_gaps.ipynb) | 언제 결측이 몰렸고 도착은 얼마나 늦었을까? |
+| [06 수신 대기 시간 비교](Analysis/06_wait_comparison.ipynb) | 0·2·5·10·30초를 기다릴 때 어떤 구간이 달라질까? |
+| [07 측정값 선택 기준](Analysis/07_selection_policy.ipynb) | 최신 행과 값이 모두 있는 행 중 무엇을 고를까? |
+| [08 연속 결측](Analysis/08_gap_runs.ipynb) | 빈 구간이 몇 분 동안 연속으로 이어질까? |
+| [09 차량 통과 이력 대조](Analysis/09_vehicle_history.ipynb) | 나중에 확보한 차량 기록으로 어떤 공백을 설명할 수 있을까? |
+| [10 속도와 교통량 패턴](Analysis/10_traffic_patterns.ipynb) | 최근 일주일 동안 방향과 시간대에 따라 어떻게 달랐을까? |
+| [11 91일 차량 통과 패턴](Analysis/11_history_patterns.ipynb) | 장기 이력의 평일과 주말에 어떤 차이가 있을까? |
+
+- **01~10**은 `Data/geo/ring1_stations.geojson`과 UTC 수신일 2026년 12월 14~20일의 `Data/raw/ring1/` 원본 70개를 읽습니다. [공통 읽기](Analysis/ring1_data.py)에서 날짜와 센서 기준을, [공통 판정](Analysis/ring1_quality.py)에서 수신 마감과 결측 계산을 확인합니다. 노트북에서 함수 이름을 누르고 **F12**로 코드에 이동할 수 있습니다.
+- **02**는 [Fintraffic / Digitraffic 센서 목록](https://tie.digitraffic.fi/api/tms/v1/sensors)에서 2026년 12월 23일 선별한 [번호·이름·단위·방향](Config/tms_sensors.csv)을 사용합니다. 원래 단위를 보존하고 표시할 때 시간당 대수와 확인된 백분율을 구분합니다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 아래 검사표 중 `sensors.csv`가 있으면 251조합을 원본과 대조합니다.
+- **09**는 추가로 헬싱키 12월 14~21일에 해당하는 `Data/history/tms/` 차량 통과 파일과 지점 정보, `Data/processed/tms/ring1_5min.csv`, `Data/processed/tms/gaps/2026-12-14_2026-12-20/`의 `hourly_check.csv`와 `lane_check.csv`를 읽습니다. 보완표와 차량 이력 준비 방법은 아래에 있습니다. 검사표가 없으면 자료를 준비한 뒤 PC 프로젝트 루트에서 `.\.venv\Scripts\python.exe -B -m Validation.check_ring1_gaps --start 2026-12-14 --end 2026-12-20`을 실행합니다.
+- **11**은 PC의 91일 차량 집계표 `Data/processed/tms/2026-09-17_2026-12-16/` 아래 `traffic_5min.csv`와 `coverage.csv`, 관측소 지도를 사용합니다. 지도·원본·검사표·백업은 Git에 포함되지 않습니다. 커밋 전에는 출력에 포함된 PC 경로와 원본이 올라가지 않도록 **Clear All Outputs**로 비웁니다.
+
+기본 기간에 01은 메시지 1,956,444건, 03은 핵심 6종 426,076건과 5분 시간표 40,320구간, 04부터는 공통 수신 범위 38,540구간을 확인합니다. 06은 측정 행의 마지막 수신을 사후에 비교하고 07은 메시지별 마감을 먼저 적용한 결과도 확인합니다. 5초는 분석용 가정입니다. 사후 차량 이력을 당시 예측 입력으로 사용하지 않습니다.
 
 ### PC에서 91일치 차량 통과 기록을 받거나 다시 검사하기
 
