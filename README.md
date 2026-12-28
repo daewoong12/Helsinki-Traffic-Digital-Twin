@@ -86,11 +86,29 @@ PC의 VS Code에서 [01 원본 읽기와 목차](Analysis/01_read_ring1.ipynb)�
 | [09 차량 통과 이력 대조](Analysis/09_vehicle_history.ipynb) | 나중에 확보한 차량 기록으로 어떤 공백을 설명할 수 있을까? |
 | [10 속도와 교통량 패턴](Analysis/10_traffic_patterns.ipynb) | 최근 일주일 동안 방향과 시간대에 따라 어떻게 달랐을까? |
 | [11 91일 차량 통과 패턴](Analysis/11_history_patterns.ipynb) | 장기 이력의 평일과 주말에 어떤 차이가 있을까? |
+| [12 도로 기상 원본](Analysis/12_read_road_weather.ipynb) | 기상 관측소 5곳의 메시지 한 건에 어떤 값이 들어올까? |
+| [13 기상 센서 명세](Analysis/13_weather_sensors.ipynb) | 기상 센서 번호를 어떤 이름과 단위로 읽을까? |
+| [14 기상 품질 검사](Analysis/14_weather_quality.ipynb) | 측정 간격, 수신 빈칸, 중복과 오류 상태는 어떻게 다를까? |
+| [15 강수·노면·경고 코드](Analysis/15_weather_codes.ipynb) | 센서마다 숫자 0의 뜻이 어떻게 달라질까? |
+| [16 기상 공백 대조](Analysis/16_weather_gaps.ipynb) | 수신이 빈 시간에 나중에 조회한 관측 기록이 있을까? |
+| [17 기상 패턴](Analysis/17_weather_patterns.ipynb) | 헬싱키 시간대별 기온과 시간별 최대 강수 강도가 어떻게 달랐을까? |
+| [18 관측소 위치 대응](Analysis/18_weather_traffic_mapping.ipynb) | 교통 10곳과 기상 5곳 사이 거리는 얼마이고 실제 사용 가능한 센서는 무엇일까? |
+| [19 교통과 기상 비교](Analysis/19_weather_traffic_analysis.ipynb) | 교통 관측소·방향·시간대를 맞추면 강수 유무에 따라 속도가 얼마나 달랐을까? |
+| [20 교통 공지 원본](Analysis/20_read_traffic_messages.ipynb) | 한 줄에서 사건 번호와 도로 주소를 어떻게 찾고 공사와 교통 공지를 어떻게 구별할까? |
+| [21 사고·돌발 이력](Analysis/21_incident_history.ipynb) | 속보·수정·종료·철회를 사건별로 묶으면 어떤 차이가 보일까? |
+| [22 공지 위치와 관측소](Analysis/22_incident_locations.ipynb) | 도로 101의 공지 양옆에 어느 관측소가 있고 방향은 어디까지 확인할 수 있을까? |
+| [23 시점별 공지 재생](Analysis/23_incident_replay.ipynb) | 5분마다 당시 발표와 수신이 끝난 판본만 어떻게 연결할까? |
+| [24 공지 전후 교통](Analysis/24_incident_traffic.ipynb) | 공지 전·중·후에 주변 관측소 양방향의 속도와 시간당 환산 교통량은 어떻게 달랐을까? |
 
 - **01~10**은 `Data/geo/ring1_stations.geojson`과 UTC 수신일 2026년 12월 14~20일의 `Data/raw/ring1/` 원본 70개를 읽습니다. [공통 읽기](Analysis/ring1_data.py)에서 날짜와 센서 기준을, [공통 판정](Analysis/ring1_quality.py)에서 수신 마감과 결측 계산을 확인합니다. 노트북에서 함수 이름을 누르고 **F12**로 코드에 이동할 수 있습니다.
 - **02**는 [Fintraffic / Digitraffic 센서 목록](https://tie.digitraffic.fi/api/tms/v1/sensors)에서 2026년 12월 23일 선별한 [번호·이름·단위·방향](Config/tms_sensors.csv)을 사용합니다. 원래 단위를 보존하고 표시할 때 시간당 대수와 확인된 백분율을 구분합니다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 아래 검사표 중 `sensors.csv`가 있으면 251조합을 원본과 대조합니다.
 - **09**는 추가로 헬싱키 12월 14~21일에 해당하는 `Data/history/tms/` 차량 통과 파일과 지점 정보, `Data/processed/tms/ring1_5min.csv`, `Data/processed/tms/gaps/2026-12-14_2026-12-20/`의 `hourly_check.csv`와 `lane_check.csv`를 읽습니다. 보완표와 차량 이력 준비 방법은 아래에 있습니다. 검사표가 없으면 자료를 준비한 뒤 PC 프로젝트 루트에서 `.\.venv\Scripts\python.exe -B -m Validation.check_ring1_gaps --start 2026-12-14 --end 2026-12-20`을 실행합니다.
 - **11**은 PC의 91일 차량 집계표 `Data/processed/tms/2026-09-17_2026-12-16/` 아래 `traffic_5min.csv`와 `coverage.csv`, 관측소 지도를 사용합니다. 지도·원본·검사표·백업은 Git에 포함되지 않습니다. 커밋 전에는 출력에 포함된 PC 경로와 원본이 올라가지 않도록 **Clear All Outputs**로 비웁니다.
+- **12~14**는 `Data/raw/road_weather/날짜/`의 관측소별 파일을 읽습니다. 13·14의 공식 센서 목록 조회에는 인터넷이 필요합니다. **15~19**는 [PC 기상 읽기](Analysis/road_weather.py)와 [고정한 기상 센서 명세](Config/road_weather_sensors.json)를 공유합니다. 명세는 [Fintraffic / Digitraffic](https://tie.digitraffic.fi/api/weather/v2/sensors)의 2026년 12월 28일 조회분에서 121종과 코드 55개를 선별해 한국어 풀이를 붙였습니다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **16**은 `Data/raw/road_weather_gaps/gaps.sqlite3`와 PC에 있는 `Data/history/road_weather/` 이력을 읽습니다. 사후 대조 후보는 원본을 채우거나 19번 비교에 사용하지 않습니다.
+- **18·19**는 [위치·시간 계산](Analysis/weather_traffic.py)으로 교통과 기상의 공통 수신일을 찾습니다. `Data/geo/ring1_stations.geojson`과 `Data/geo/road_weather_stations.geojson`에서 위치를 읽습니다. 기상 지도 파일이 없으면 실행할 때 [Fintraffic의 기상 관측소 상세](https://tie.digitraffic.fi/api/weather/v2/stations/1004)를 지점별로 조회합니다. 19번은 5분 종료 후 5초까지 받은 자료를 사용합니다. 가장 가까운 기상 관측소가 다른 도로에 있으면 주변 기상으로 구분합니다.
+- **20~24**는 내 PC의 [공지 분석 공통 코드](Analysis/traffic_incidents.py)로 `Data/raw/traffic_messages/날짜/`를 읽고 `Data/archive/traffic_messages/날짜/`의 검증 목록과 대조합니다. 신규 저장이 없는 날도 포함합니다. 20에서 공사를 따로 집계하고 21부터 교통 공지의 모든 판본을 분석합니다. 새로 조회하거나 EC2를 변경하지 않습니다.
+- **22~24**는 `Data/history/tms/stations/metadata.json`과 교통 지도로 도로 주소상 이웃 관측소를 찾습니다. **23·24**는 `Data/raw/ring1/` 전체의 지점별 공통 기간을 사용합니다. 23은 5분 정각까지 발표·수신된 공지와 교통만 재생합니다. 24는 늦게 확보한 이력도 포함해 최신 판본의 적용 기간과 전후 30분을 비교합니다. 공지의 방향 코드는 센서 방향으로 자동 변환하지 않습니다. 이 비교만으로 사고로 인한 지연이나 실제 통제 여부를 확정할 수 없습니다.
 
 기본 기간에 01은 메시지 1,956,444건, 03은 핵심 6종 426,076건과 5분 시간표 40,320구간, 04부터는 공통 수신 범위 38,540구간을 확인합니다. 06은 측정 행의 마지막 수신을 사후에 비교하고 07은 메시지별 마감을 먼저 적용한 결과도 확인합니다. 5초는 분석용 가정입니다. 사후 차량 이력을 당시 예측 입력으로 사용하지 않습니다.
 
