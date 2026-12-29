@@ -99,6 +99,16 @@ PC의 VS Code에서 [01 원본 읽기와 목차](Analysis/01_read_ring1.ipynb)�
 | [22 공지 위치와 관측소](Analysis/22_incident_locations.ipynb) | 도로 101의 공지 양옆에 어느 관측소가 있고 방향은 어디까지 확인할 수 있을까? |
 | [23 시점별 공지 재생](Analysis/23_incident_replay.ipynb) | 5분마다 당시 발표와 수신이 끝난 판본만 어떻게 연결할까? |
 | [24 공지 전후 교통](Analysis/24_incident_traffic.ipynb) | 공지 전·중·후에 주변 관측소 양방향의 속도와 시간당 환산 교통량은 어떻게 달랐을까? |
+| [25 도로 공사 원본](Analysis/25_read_road_works.ipynb) | 공사 한 판본에 여러 단계와 제한이 있으면 각각 어떻게 셀까? |
+| [26 공사 이력과 제한](Analysis/26_road_work_history.ipynb) | 기간 연장·단계 변경·취소와 차로 제한·제한속도를 어떻게 구분할까? |
+| [27 공사 위치와 관측소](Analysis/27_road_work_locations.ipynb) | 도로 101의 단계별 주소와 공지 좌표를 보면 어느 관측소를 비교해야 할까? |
+| [28 공사 예정 시간 재생](Analysis/28_road_work_replay.ipynb) | 5분마다 그때 받은 판본과 자정을 넘는 작업 계획을 어떻게 연결할까? |
+| [29 공사 전후 교통](Analysis/29_road_work_traffic.ipynb) | 비교 구간이 겹치거나 이동 평균이 경계에 걸치면 어떤 측정값을 비교할 수 있을까? |
+| [30 행사·장소·달력 원본](Analysis/30_read_events.ipynb) | 행사 번호 하나에 판본과 회차가 여러 개일 때 무엇을 한 건으로 셀까? |
+| [31 행사 변경과 취소](Analysis/31_event_history.ipynb) | 같은 행사 번호에서 일정 변경·취소를 언제 처음 알 수 있었을까? |
+| [32 행사장과 관측소](Analysis/32_event_locations.ipynb) | 행사장과 가까운 관측소는 어디이고 어느 위치를 보류해야 할까? |
+| [33 핀란드 공휴일과 현지 달력](Analysis/33_finnish_calendar.ipynb) | 자정과 서머타임을 지나도 5분 교통을 올바른 날에 연결할 수 있을까? |
+| [34 행사 전후 교통 비교](Analysis/34_event_traffic.ipynb) | 인근 행사 전후와 같은 요일·시각의 비교일에 양방향 교통은 어떻게 달랐을까? |
 
 - **01~10**은 `Data/geo/ring1_stations.geojson`과 UTC 수신일 2026년 12월 14~20일의 `Data/raw/ring1/` 원본 70개를 읽습니다. [공통 읽기](Analysis/ring1_data.py)에서 날짜와 센서 기준을, [공통 판정](Analysis/ring1_quality.py)에서 수신 마감과 결측 계산을 확인합니다. 노트북에서 함수 이름을 누르고 **F12**로 코드에 이동할 수 있습니다.
 - **02**는 [Fintraffic / Digitraffic 센서 목록](https://tie.digitraffic.fi/api/tms/v1/sensors)에서 2026년 12월 23일 선별한 [번호·이름·단위·방향](Config/tms_sensors.csv)을 사용합니다. 원래 단위를 보존하고 표시할 때 시간당 대수와 확인된 백분율을 구분합니다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 아래 검사표 중 `sensors.csv`가 있으면 251조합을 원본과 대조합니다.
@@ -107,8 +117,11 @@ PC의 VS Code에서 [01 원본 읽기와 목차](Analysis/01_read_ring1.ipynb)�
 - **12~14**는 `Data/raw/road_weather/날짜/`의 관측소별 파일을 읽습니다. 13·14의 공식 센서 목록 조회에는 인터넷이 필요합니다. **15~19**는 [PC 기상 읽기](Analysis/road_weather.py)와 [고정한 기상 센서 명세](Config/road_weather_sensors.json)를 공유합니다. 명세는 [Fintraffic / Digitraffic](https://tie.digitraffic.fi/api/weather/v2/sensors)의 2026년 12월 28일 조회분에서 121종과 코드 55개를 선별해 한국어 풀이를 붙였습니다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **16**은 `Data/raw/road_weather_gaps/gaps.sqlite3`와 PC에 있는 `Data/history/road_weather/` 이력을 읽습니다. 사후 대조 후보는 원본을 채우거나 19번 비교에 사용하지 않습니다.
 - **18·19**는 [위치·시간 계산](Analysis/weather_traffic.py)으로 교통과 기상의 공통 수신일을 찾습니다. `Data/geo/ring1_stations.geojson`과 `Data/geo/road_weather_stations.geojson`에서 위치를 읽습니다. 기상 지도 파일이 없으면 실행할 때 [Fintraffic의 기상 관측소 상세](https://tie.digitraffic.fi/api/weather/v2/stations/1004)를 지점별로 조회합니다. 19번은 5분 종료 후 5초까지 받은 자료를 사용합니다. 가장 가까운 기상 관측소가 다른 도로에 있으면 주변 기상으로 구분합니다.
-- **20~24**는 내 PC의 [공지 분석 공통 코드](Analysis/traffic_incidents.py)로 `Data/raw/traffic_messages/날짜/`를 읽고 `Data/archive/traffic_messages/날짜/`의 검증 목록과 대조합니다. 신규 저장이 없는 날도 포함합니다. 20에서 공사를 따로 집계하고 21부터 교통 공지의 모든 판본을 분석합니다. 새로 조회하거나 EC2를 변경하지 않습니다.
+- **20~29**는 내 PC의 [공지 분석 공통 코드](Analysis/traffic_incidents.py)로 `Data/raw/traffic_messages/날짜/`를 읽고 `Data/archive/traffic_messages/날짜/`의 검증 목록과 대조합니다. 신규 저장이 없는 날도 포함합니다. 20에서 공사를 따로 집계하고 21~24에서 사고·돌발 공지를 분석합니다. 새로 조회하거나 EC2를 변경하지 않습니다.
 - **22~24**는 `Data/history/tms/stations/metadata.json`과 교통 지도로 도로 주소상 이웃 관측소를 찾습니다. **23·24**는 `Data/raw/ring1/` 전체의 지점별 공통 기간을 사용합니다. 23은 5분 정각까지 발표·수신된 공지와 교통만 재생합니다. 24는 늦게 확보한 이력도 포함해 최신 판본의 적용 기간과 전후 30분을 비교합니다. 공지의 방향 코드는 센서 방향으로 자동 변환하지 않습니다. 이 비교만으로 사고로 인한 지연이나 실제 통제 여부를 확정할 수 없습니다.
+
+- **25~29**는 같은 공지에서 도로 공사를 읽습니다. 25는 한 줄을 직접 표로 만들고, 26부터 [공사 분석 코드](Analysis/road_works.py)로 판본·작업 단계·제한 항목을 구분합니다. 27~29는 22~24와 같은 관측소 자료를 씁니다. 28·29는 전체 5분 교통표를 읽고 시간대가 없는 요일표는 헬싱키 현지 시각으로 가정합니다. 28은 당시 발표·수신한 계획만, 29는 사후 최신판의 예정 시간과 전후 30분을 비교합니다. 실제 공사 시행과 영향 방향은 별도 확인이 필요합니다.
+- **30~34**는 PC의 `Data/raw/helsinki_calendar/calendar.sqlite3`를 읽기 전용으로 엽니다. 30은 행사 한 판본에서 장소와 현지 날짜를 찾습니다. 31부터 [행사·달력 공통 코드](Analysis/event_calendar.py)를 사용합니다. 31은 변경·취소 수신 시각을, 32는 행사장과 교통 지도 10곳의 거리를 확인합니다. 33·34는 `Data/raw/ring1/` 전체 공통 기간의 양방향 교통을 읽습니다. 33은 헬싱키 현지 날짜와 공휴일·특별 전날을 대조합니다. 34는 당시 알 수 있던 일정과 사후 비교를 구분합니다. 가장 가까운 관측소 1km 이내, 24시간 이내 일정과 전후 30분은 탐색 기준입니다. 실제 접근로·방문 규모·정체 원인은 별도로 확인합니다. EC2 수집기와 예약 작업은 변경하지 않습니다.
 
 기본 기간에 01은 메시지 1,956,444건, 03은 핵심 6종 426,076건과 5분 시간표 40,320구간, 04부터는 공통 수신 범위 38,540구간을 확인합니다. 06은 측정 행의 마지막 수신을 사후에 비교하고 07은 메시지별 마감을 먼저 적용한 결과도 확인합니다. 5초는 분석용 가정입니다. 사후 차량 이력을 당시 예측 입력으로 사용하지 않습니다.
 
