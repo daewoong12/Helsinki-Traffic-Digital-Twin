@@ -1,4 +1,4 @@
-"""20~24번 노트북의 공지 원본 읽기, 도로 주소 대조와 시점별 판본 선택."""
+"""20~29번 노트북의 공지 원본 읽기, 도로 주소 대조와 시점별 판본 선택."""
 
 import json
 from datetime import date
@@ -62,6 +62,31 @@ def announcement(properties):
     return items[0] if items else {}
 
 
+def road_address(item):
+    """공지 전체와 각 공사 단계에 적힌 두 끝의 주소를 같은 기준으로 읽는다."""
+    details = item.get("locationDetails") or {}
+    location = details.get("roadAddressLocation") or {}
+    primary = location.get("primaryPoint") or {}
+    secondary = location.get("secondaryPoint") or {}
+    first = primary.get("roadAddress") or {}
+    second = secondary.get("roadAddress") or {}
+
+    # 제목의 교차로 이름만으로 101번 도로라고 판단하지 않는다.
+    roads = {str(point["road"]) for point in (first, second) if point.get("road") is not None}
+    scope = "다른 도로" if roads else "도로 미확인"
+    if roads & MESSAGE_ROADS:
+        scope = "대상 도로"
+    return {
+        "road": first.get("road"), "roadSection": first.get("roadSection"), "distance": first.get("distance"),
+        "secondary_road": second.get("road"), "secondary_section": second.get("roadSection"),
+        "secondary_distance": second.get("distance"), "has_secondary": bool(secondary),
+        "place": (primary.get("alertCLocation") or {}).get("name"),
+        "secondary_place": (secondary.get("alertCLocation") or {}).get("name"),
+        "notice_direction": location.get("direction"),
+        "directionDescription": location.get("directionDescription"), "scope": scope,
+    }
+
+
 def version_row(record):
     """도로 주소와 발표·수신·적용 시각을 분리한다. 없는 값은 0으로 채우지 않는다."""
     feature = record["feature"]
@@ -69,19 +94,7 @@ def version_row(record):
     situation, version, issued = version_key(feature)
     item = announcement(properties)
     period = item.get("timeAndDuration") or {}
-    details = item.get("locationDetails") or {}
-    location = details.get("roadAddressLocation") or {}
-    primary = location.get("primaryPoint") or {}
-    secondary = location.get("secondaryPoint") or {}
-    first = primary.get("roadAddress") or {}
-    second = secondary.get("roadAddress") or {}
     report = properties.get("trafficAnnouncementType")
-
-    # 제목의 교차로 이름만으로 101번 도로라고 판단하지 않는다.
-    roads = {str(point["road"]) for point in (first, second) if point.get("road") is not None}
-    scope = "다른 도로" if roads else "도로 미확인"
-    if roads & MESSAGE_ROADS:
-        scope = "대상 도로"
     return {
         "situationId": situation, "version": version, "versionTime": issued,
         "situationType": properties["situationType"], "kind": message_type(feature),
@@ -94,17 +107,11 @@ def version_row(record):
         "estimatedDuration": period.get("estimatedDuration"), "earlyClosing": item.get("earlyClosing"),
         "feature_names": tuple(part.get("name") for part in item.get("features") or []),
         "comment": item.get("comment"), "geometry_type": (feature.get("geometry") or {}).get("type"),
-        "road": first.get("road"), "roadSection": first.get("roadSection"), "distance": first.get("distance"),
-        "secondary_road": second.get("road"), "secondary_section": second.get("roadSection"),
-        "secondary_distance": second.get("distance"), "has_secondary": bool(secondary),
-        "place": (primary.get("alertCLocation") or {}).get("name"),
-        "secondary_place": (secondary.get("alertCLocation") or {}).get("name"),
-        "notice_direction": location.get("direction"),
-        "directionDescription": location.get("directionDescription"), "scope": scope,
+        **road_address(item),
     }
 
 
-def read_versions(paths=None):
+def read_versions(paths=None, *, include_work=False):
     """파일명과 줄 번호로 원본을 되찾을 수 있는 판본 표를 만든다."""
     if paths is None:
         _, paths = inventory()
@@ -112,7 +119,14 @@ def read_versions(paths=None):
     for path in paths:
         with path.open(encoding="utf-8") as stream:
             for number, line in enumerate(stream, start=1):
-                row = version_row(json.loads(line))
+                record = json.loads(line)
+                row = version_row(record)
+                # 기존 공지 분석은 큰 위치 좌표와 단계 목록을 메모리에 남기지 않는다.
+                if include_work and row["kind"] == "ROAD_WORK":
+                    feature = record["feature"]
+                    item = announcement(feature["properties"])
+                    row["roadWorkPhases"] = item.get("roadWorkPhases") or []
+                    row["geometry"] = feature.get("geometry")
                 row["source_file"] = path.name
                 row["line_number"] = number
                 row["channel"] = "MQTT" if path.name.startswith("mqtt_") else "API"
@@ -195,7 +209,7 @@ def station_addresses():
     return stations.sort_values(["road", "roadSection", "distance"], ignore_index=True)
 
 
-def station_candidates(notices, stations):
+def station_candidates(notices, stations, keys=VERSION_KEY):
     """같은 도로에서 주소 범위 안과 양옆의 관측소를 찾는다. 영향 방향은 부여하지 않는다."""
     rows = []
     for notice in notices.loc[notices["scope"].eq("대상 도로")].itertuples(index=False):
@@ -223,8 +237,10 @@ def station_candidates(notices, stations):
                 location = "큰 주소 쪽"
             else:
                 continue
-            rows.append((notice.situationId, notice.versionTime, notice.version, site.station_id, location))
-    return pd.DataFrame(rows, columns=VERSION_KEY + ["station_id", "position"])
+            # 공지 한 판본에 여러 단계가 있으면 단계 번호까지 남겨 서로 섞이지 않게 한다.
+            identity = [getattr(notice, column) for column in keys]
+            rows.append(identity + [site.station_id, location])
+    return pd.DataFrame(rows, columns=keys + ["station_id", "position"])
 
 
 def replay(notices, times):
